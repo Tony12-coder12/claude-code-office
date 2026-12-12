@@ -13,7 +13,11 @@ Every piece of the project is a person at a desk:
 
 Press **Replay a weeknight** to fast-forward 4 PM to 10 PM Eastern: desks light up when their scheduled job runs,
 the courier carries results between rooms and rings the bell for alerts, and the lighting goes from sunset to night.
-**Live clock** follows the real Eastern time. Click anyone for what they do and their latest numbers.
+**Live clock** follows the real Eastern time. Click anyone for what they do and their latest numbers (the camera flies to them).
+
+Exploring: drag to move around, right-drag (or Shift-drag) to turn, scroll or pinch to zoom, double-click to zoom into a spot,
+arrow keys / WASD to move, Q and E to turn. The room buttons at the bottom fly the camera to each room; the buttons on the
+left zoom, turn and go back to the whole office. On a phone, one finger moves and two fingers zoom and turn.
 The sky outside follows the market: volatility in the top 20% of the last 3 years means rain and lightning.
 
 ## Open it

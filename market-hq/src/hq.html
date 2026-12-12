@@ -18,10 +18,18 @@
   <div class="kpis" id="kpis"></div>
 </header>
 
-<main id="stage" aria-label="3D office. Drag to turn, scroll or pinch to zoom, click a person for details.">
+<main id="stage" aria-label="3D office. Drag to move, right-drag to turn, scroll or pinch to zoom, arrow keys to move, click a person for details.">
   <div id="labels"></div>
   <div class="clock" id="clock"><b id="clockTime">--:--</b><span id="clockDay"></span><em id="clockMode"></em></div>
-  <div class="help" id="help">Drag to turn · scroll to zoom · click anyone</div>
+  <div class="help" id="help">Drag to move · right-drag to turn · scroll to zoom · click anyone</div>
+  <div class="rooms" id="rooms" aria-label="Jump to a room"></div>
+  <div class="nav" id="nav" aria-label="Camera">
+    <button data-nav="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+    <button data-nav="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+    <button data-nav="left" aria-label="Turn left" title="Turn left (Q)">⟲</button>
+    <button data-nav="right" aria-label="Turn right" title="Turn right (E)">⟳</button>
+    <button data-nav="home" aria-label="Whole office" title="Show the whole office">⌂</button>
+  </div>
   <aside id="panel" class="panel" hidden>
     <button class="x" id="panelClose" aria-label="Close">×</button>
     <div id="panelBody"></div>

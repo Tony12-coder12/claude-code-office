@@ -587,33 +587,132 @@ function pick(cx, cy) {
   const hit = ray.intersectObjects(world.children, true).find(h => h.object.userData.pid);
   return hit ? hit.object.userData.pid : null;
 }
+// camera helpers: pan in screen space, zoom toward a point, fly to a spot
+const ZMIN = 0.7, ZMAX = 6;
+const ground = new T.Plane(new T.Vector3(0, 1, 0), 0), gp = new T.Vector3();
+function groundAt(cx, cy) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, cam);
+  return ray.ray.intersectPlane(ground, gp) ? gp.clone() : null;
+}
+function clampView() {
+  view.tx = Math.max(-21, Math.min(21, view.tx)); view.tz = Math.max(-15, Math.min(15, view.tz));
+  view.zoom = Math.max(ZMIN, Math.min(ZMAX, view.zoom));
+}
+function panScreen(dx, dy) {
+  const k = (cam.top - cam.bottom) / stage.clientHeight;
+  const ca = Math.cos(view.az), sa = Math.sin(view.az), se = Math.max(0.2, Math.sin(view.el));
+  // camera right on the ground = (cos az, -sin az); away from camera = (-sin az, -cos az)
+  view.tx += (-dx * ca + (dy / se) * -sa) * k;
+  view.tz += (dx * sa + (dy / se) * -ca) * k;
+  clampView(); applyCam();
+}
+function zoomAt(cx, cy, factor) {
+  const before = cx == null ? null : groundAt(cx, cy);
+  view.zoom *= factor; clampView(); applyCam();
+  if (before) { const after = groundAt(cx, cy); if (after) { view.tx += before.x - after.x; view.tz += before.z - after.z; clampView(); applyCam(); } }
+}
+let fly = null;
+function flyTo(o, ms = 900) {
+  if (reduced) ms = 1;
+  let az = o.az == null ? view.az : o.az;
+  while (az - view.az > Math.PI) az -= Math.PI * 2; while (view.az - az > Math.PI) az += Math.PI * 2;
+  fly = { from: { tx: view.tx, tz: view.tz, zoom: view.zoom, az: view.az, el: view.el }, to: { tx: o.tx ?? view.tx, tz: o.tz ?? view.tz, zoom: o.zoom ?? view.zoom, az, el: o.el ?? view.el }, t0: performance.now(), ms };
+}
+function stepFly(now) {
+  if (!fly) return;
+  const u = Math.min(1, (now - fly.t0) / fly.ms), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+  for (const k of ['tx', 'tz', 'zoom', 'az', 'el']) view[k] = fly.from[k] + (fly.to[k] - fly.from[k]) * e;
+  applyCam(); if (u >= 1) fly = null;
+}
+const HOME = { tx: 0, tz: 0.5, zoom: 1.15, az: Math.PI / 4 + 0.12, el: 0.6 };
+const ROOMS = [
+  ['all', 'Whole office', HOME],
+  ['scan', 'Scanner floor', { tx: -10, tz: -6.5, zoom: 2.3 }],
+  ['lab', 'Strategy lab', { tx: 5.5, tz: -9, zoom: 3 }],
+  ['disc', 'Discovery R&D', { tx: 15.3, tz: -9, zoom: 3 }],
+  ['trade', 'Trading desk', { tx: 10.5, tz: 2.5, zoom: 2.5 }],
+  ['ops', 'Operations', { tx: -10.5, tz: 9.2, zoom: 2.4 }],
+  ['lobby', 'Lobby', { tx: 10.5, tz: 11.5, zoom: 2.6 }],
+];
+$('rooms').innerHTML = ROOMS.map(([id, name]) => `<button data-room="${id}">${esc(name)}</button>`).join('');
+$('rooms').addEventListener('click', e => {
+  const b = e.target.closest('button[data-room]'); if (!b) return;
+  const r = ROOMS.find(x => x[0] === b.dataset.room); flyTo({ ...r[2] });
+  for (const x of $('rooms').children) x.classList.toggle('on', x === b);
+});
+$('nav').addEventListener('click', e => {
+  const b = e.target.closest('button[data-nav]'); if (!b) return;
+  const a = b.dataset.nav;
+  if (a === 'in') flyTo({ zoom: Math.min(ZMAX, view.zoom * 1.5) }, 300);
+  if (a === 'out') flyTo({ zoom: Math.max(ZMIN, view.zoom / 1.5) }, 300);
+  if (a === 'left') flyTo({ az: view.az - Math.PI / 4 }, 500);
+  if (a === 'right') flyTo({ az: view.az + Math.PI / 4 }, 500);
+  if (a === 'home') { flyTo({ ...HOME }); for (const x of $('rooms').children) x.classList.toggle('on', x.dataset.room === 'all'); }
+});
+function focusPerson(id) {
+  const p = P[id]; const pos = p.g.position;
+  flyTo({ tx: pos.x + 1.6, tz: pos.z - 0.6, zoom: Math.max(view.zoom, 3.2) }, 800);
+}
+
+// input: drag to move around, right-drag (or Shift) to turn, wheel / pinch to zoom, click to inspect
 const ptrs = new Map(); let drag = null, pinch = null;
 stage.addEventListener('pointerdown', e => {
-  if (e.target.closest('.panel')) return;
+  if (e.target.closest('.panel,.nav,.rooms')) return;
+  fly = null;
   stage.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, az: view.az, el: view.el, tx: view.tx, tz: view.tz, moved: 0, pan: e.button === 2 || e.shiftKey };
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: view.zoom }; drag = null; }
+  if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, turn: e.button === 2 || e.shiftKey || e.altKey };
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, ang: Math.atan2(b.y - a.y, b.x - a.x) }; drag = null; }
 });
 stage.addEventListener('pointermove', e => {
   if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; view.zoom = Math.max(0.7, Math.min(3.5, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); applyCam(); return; }
+  if (pinch && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, ang = Math.atan2(b.y - a.y, b.x - a.x);
+    panScreen(mx - pinch.mx, my - pinch.my);
+    zoomAt(mx, my, d / pinch.d);
+    view.az -= ang - pinch.ang; applyCam();
+    Object.assign(pinch, { d, mx, my, ang }); return;
+  }
   if (drag) {
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+    const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY;
+    drag.moved = Math.max(drag.moved, Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y));
     if (drag.moved > 4) stage.classList.add('dragging');
-    if (drag.pan) { const k = 40 / view.zoom / stage.clientHeight; const ca = Math.cos(view.az), sa = Math.sin(view.az); view.tx = drag.tx - (dx * ca - dy * sa * 1.6) * k; view.tz = drag.tz - (-dx * sa - dy * ca * 1.6) * k; }
-    else { view.az = drag.az - dx * 0.006; view.el = Math.max(0.3, Math.min(1.25, drag.el + dy * 0.004)); }
-    applyCam(); return;
+    if (drag.turn) { view.az -= dx * 0.006; view.el = Math.max(0.3, Math.min(1.25, view.el + dy * 0.004)); applyCam(); }
+    else panScreen(dx, dy);
+    return;
   }
   const id = pick(e.clientX, e.clientY); stage.classList.toggle('hover', !!id);
 });
 function endPtr(e) {
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null;
-  if (drag && drag.moved <= 4 && e.type === 'pointerup') { const id = pick(e.clientX, e.clientY); if (id) openPanel(id); else closePanel(); }
+  if (drag && drag.moved <= 4 && e.type === 'pointerup') { const id = pick(e.clientX, e.clientY); if (id) { openPanel(id); focusPerson(id); } else closePanel(); }
   if (!ptrs.size) { drag = null; stage.classList.remove('dragging'); }
 }
 stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
 stage.addEventListener('contextmenu', e => e.preventDefault());
-stage.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.max(0.7, Math.min(3.5, view.zoom * Math.exp(-e.deltaY * 0.0015))); applyCam(); }, { passive: false });
+stage.addEventListener('dblclick', e => { if (!e.target.closest('.panel,.nav,.rooms')) { const g = groundAt(e.clientX, e.clientY); if (g) flyTo({ tx: g.x, tz: g.z, zoom: Math.min(ZMAX, view.zoom * 1.8) }, 500); } });
+stage.addEventListener('wheel', e => { if (e.target.closest('.panel')) return; e.preventDefault(); fly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,select,textarea')) return;
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); e.preventDefault(); }
+  if (k === '+' || k === '=') zoomAt(null, null, 1.25);
+  if (k === '-' || k === '_') zoomAt(null, null, 0.8);
+  if (k === 'q') flyTo({ az: view.az - Math.PI / 4 }, 400);
+  if (k === 'e') flyTo({ az: view.az + Math.PI / 4 }, 400);
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+function stepKeys(dt) {
+  if (!keys.size) return;
+  const v = 520 * dt; let dx = 0, dy = 0;
+  if (keys.has('arrowleft') || keys.has('a')) dx += v; if (keys.has('arrowright') || keys.has('d')) dx -= v;
+  if (keys.has('arrowup') || keys.has('w')) dy += v; if (keys.has('arrowdown') || keys.has('s')) dy -= v;
+  fly = null; panScreen(dx, dy);
+}
 
 // ---------------------------------------------------------------- animation
 const SCREEN_LEVEL = { work: 1, idle: 0.45, sleep: 0.08 };
@@ -659,6 +758,7 @@ let last = performance.now(), wbExtra = 0, lastClockMin = -1, chatterAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
+  stepFly(now); stepKeys(dt);
   // clock
   if (clock.mode === 'live') { const n = etNow(); advanceTo(n.min, n.day, true); }
   else if (clock.playing) {
@@ -731,6 +831,6 @@ if (n.day >= 1 && n.day <= 5 && n.min >= 975 && n.min < T1) { setMode('live'); a
 else { setMode('replay'); advanceTo(T0 + 20, 4, false); }
 updatePlay();
 setTimeout(() => { $('help').style.opacity = '0.0'; $('help').style.transition = 'opacity 1s'; }, 9000);
-window.__hq = { clock, advanceTo, openPanel, view, applyCam, startTrip };
+window.__hq = { clock, advanceTo, openPanel, view, applyCam, startTrip, flyTo };
 requestAnimationFrame(frame);
 })();
