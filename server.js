@@ -639,7 +639,7 @@ function financePayload() {
   }
   const pn = ledger.pendingNature()[mk];
   if (pn) { nature.in += pn[0]; nature.out += pn[1]; nature.cw += pn[2]; nature.cr += pn[3]; nature.savings += pn[4]; }
-  return { now: t, q: ledger.seq, demo: DEMO, scannedAt: cost.scannedAt, days, projects, nature, ledger: ledger.recent(300) };
+  return { now: t, q: ledger.seq, demo: DEMO, rate: DEMO ? demoRate : null, scannedAt: cost.scannedAt, days, projects, nature, ledger: ledger.recent(300) };
 }
 
 function startCostWorker() {
@@ -772,14 +772,17 @@ function handler(req, res, next) {
   });
 }
 
-let started = false;
+let started = false, demoRate = null;
 function start() {
   if (started) return;
   started = true;
   ledger = createLedger({ bootAt: now(), trackScans: !DEMO, keep: 600 });
   if (DEMO) {
     demo = require('./demo.js')({ Agent, agents, ingest, colorFor });
-    cost.summary = demo.costSummary(); cost.ver++; cost.scannedAt = now();
+    // the made-up history is scaled to what the simulated office spends live
+    demoRate = require('./demo.js').liveRate();
+    cost.summary = demo.costSummary(demoRate); cost.ver++; cost.scannedAt = now();
+    for (const a of agents.values()) cost.summary.files[a.file] = ledger.backfillOf(a.id);
   } else {
     startCostWorker();
   }

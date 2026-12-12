@@ -65,3 +65,20 @@ test('SSE ticks carry live charges', async () => {
   });
   for (const c of charges) { assert.equal(c.live, true); assert.ok(c.usd > 0); }
 });
+
+test('demo cost history matches the live spend rate and splits exactly by project', async () => {
+  const f = await getJson('api/finance');
+  assert.equal(typeof f.rate, 'number');
+  assert.ok(f.rate > 0);
+  const y = dayKey(Date.now() - 86400e3);
+  const projSum = Object.values(f.projects).reduce((x, p) => x + (p.days[y] || 0), 0);
+  assert.ok(Math.abs(projSum - f.days[y]) <= f.days[y] * 0.01, `projects ${projSum} vs day ${f.days[y]}`);
+  const weekdays = [];
+  for (let i = 1; i <= 30; i++) {
+    const ts = Date.now() - i * 86400e3, wd = new Date(ts).getDay();
+    if (wd !== 0 && wd !== 6) weekdays.push(f.days[dayKey(ts)] || 0);
+  }
+  const avg = weekdays.reduce((x, v) => x + v, 0) / weekdays.length;
+  const hours = avg / f.rate;
+  assert.ok(hours >= 5 && hours <= 13, `weekday average is ${hours.toFixed(1)} hours of live spend`);
+});
