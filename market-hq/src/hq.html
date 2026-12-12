@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Scanner HQ</title>
+<meta name="claude:search" content="A 3D isometric virtual office where each part of a market-scanner research project is a character at a desk: ten scanner agents, a strategy lab, a discovery inventor, paper traders and an operations crew. Replay a weeknight to watch the scheduled jobs light up desks, couriers carry reports and alerts ring, or click anyone to see what they do and their latest results. Looks like a tycoon-game diorama with day-to-night lighting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L12 16 L18 21 L28 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="28" cy="7" r="3" fill="#ff5a1f"/></svg>
+    <div><h1>Market Scanner HQ</h1><p id="asof">Loading the office…</p></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+</header>
+
+<main id="stage" aria-label="3D office. Drag to move, right-drag to turn, scroll or pinch to zoom, arrow keys to move, click a person for details.">
+  <div id="labels"></div>
+  <div class="clock" id="clock"><b id="clockTime">--:--</b><span id="clockDay"></span><em id="clockMode"></em></div>
+  <div class="help" id="help">Drag to move · right-drag to turn · scroll to zoom · click anyone</div>
+  <div class="rooms" id="rooms" aria-label="Jump to a room"></div>
+  <div class="nav" id="nav" aria-label="Camera">
+    <button data-nav="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+    <button data-nav="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+    <button data-nav="left" aria-label="Turn left" title="Turn left (Q)">⟲</button>
+    <button data-nav="right" aria-label="Turn right" title="Turn right (E)">⟳</button>
+    <button data-nav="home" aria-label="Whole office" title="Show the whole office">⌂</button>
+  </div>
+  <aside id="panel" class="panel" hidden>
+    <button class="x" id="panelClose" aria-label="Close">×</button>
+    <div id="panelBody"></div>
+  </aside>
+</main>
+
+<footer class="dock">
+  <div class="ctl">
+    <button id="play" class="primary">Replay a weeknight</button>
+    <button id="live">Live clock</button>
+    <label class="spd">Speed <select id="speed"><option value="60">1 min/s</option><option value="180" selected>3 min/s</option><option value="480">8 min/s</option></select></label>
+  </div>
+  <div class="tl" id="tl" aria-label="Weeknight schedule, Eastern Time"></div>
+  <p class="fine">Research and paper trading only: no real money is traded. Data snapshot from the market-scanner repo; times are US Eastern.</p>
+</footer>
+
+<script>window.HQ_STATE = /*STATE*/;</script>
+<script>/*THREE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+{
+ "generated": "2026-12-12T21:59:42.215Z",
+ "asof": "2026-12-11",
+ "regime": {
+  "vol20": 0.2075057178709954,
+  "vol_pctile_3y": 0.9523809523809523,
+  "vs_200d_avg": 0.021259120520017882,
+  "avg_pair_corr_60d": 0.22010946854817987,
+  "ret_1m": -0.04921848508319682
+ },
+ "agents": [
+  {
+   "name": "Momentum (12-1 month)",
+   "verdict": "No reliable edge in this universe after costs",
+   "sharpe": {
+    "is": -0.224,
+    "oos": -0.0681,
+    "l12": 0.1295
+   }
+  },
+  {
+   "name": "Short-term reversal (vs. sector)",
+   "verdict": "No reliable edge in this universe after costs",
+   "sharpe": {
+    "is": -0.1678,
+    "oos": -0.3068,
+    "l12": -0.0904
+   }
+  },
+  {
+   "name": "Pairs / relative value (same sector)",
+   "verdict": "Weak edge: positive after costs but not statistically convincing alone",
+   "sharpe": {
+    "is": 0.0463,
+    "oos": 0.4047,
+    "l12": 0.8142
+   }
+  },
+  {
+   "name": "News-day drift (volume shock)",
+   "verdict": "No reliable edge in this universe after costs",
+   "sharpe": {
+    "is": -0.81,
+    "oos": -0.4674,
+    "l12": 0.0399
+   }
+  },
+  {
+   "name": "Low-volatility anomaly",
+   "verdict": "No reliable edge in this universe after costs",
+   "sharpe": {
+    "is": -0.4563,
+    "oos": -0.5976,
+    "l12": -0.228
+   }
+  },
+  {
+   "name": "Earnings quality (accruals)",
+   "verdict": "Edge exists before costs but trading costs eat it; needs slower trading",
+   "sharpe": {
+    "is": 0.2018,
+    "oos": 0.2973,
+    "l12": 0.7671
+   }
+  },
+  {
+   "name": "Earnings surprise drift (SUE)",
+   "verdict": "Edge exists before costs but trading costs eat it; needs slower trading",
+   "sharpe": {
+    "is": 0.1775,
+    "oos": 0.1675,
+    "l12": 0.3537
+   }
+  },
+  {
+   "name": "Profitability (gross profit / assets)",
+   "verdict": "No reliable edge in this universe after costs; struggling over the last 12 months",
+   "sharpe": {
+    "is": 0.0695,
+    "oos": 0.0629,
+    "l12": -0.5023
+   }
+  },
+  {
+   "name": "Asset growth (empire building)",
+   "verdict": "Weak edge: positive after costs but not statistically convincing alone",
+   "sharpe": {
+    "is": -0.0867,
+    "oos": 0.3378,
+    "l12": 1.0392
+   }
+  },
+  {
+   "name": "Share issuance vs. buybacks",
+   "verdict": "Weak edge: positive after costs but not statistically convincing alone",
+   "sharpe": {
+    "is": 0.5233,
+    "oos": 0.3133,
+    "l12": -0.3123
+   }
+  }
+ ],
+ "paper": [
+  {
+   "book": "Combined book",
+   "start": "2026-11-30",
+   "days": 8,
+   "total_return": -0.0056,
+   "max_dd": -0.0115
+  },
+  {
+   "book": "Earnings quality only",
+   "start": "2026-11-30",
+   "days": 8,
+   "total_return": -0.0043,
+   "max_dd": -0.0047
+  },
+  {
+   "book": "Lab 163b733110",
+   "start": "2026-12-11",
+   "days": 0,
+   "total_return": 0,
+   "max_dd": 0
+  }
+ ],
+ "options": [
+  {
+   "id": "OPT001",
+   "pair": "CRWD/PANW",
+   "opened": "2026-12-07",
+   "legs": "2x CRWD 2027-01-15 $250 call; 1x PANW 2027-01-15 $450 put",
+   "status": "open",
+   "cost": 7166.95,
+   "value": 5148.05,
+   "pnl": -2018.9,
+   "pnl_pct": -0.2817,
+   "entry_z": -3.27
+  },
+  {
+   "id": "OPT002",
+   "pair": "APA/COP",
+   "opened": "2026-12-11",
+   "legs": "10x APA 2027-01-15 $35 call; 11x COP 2027-01-15 $125 put",
+   "status": "open",
+   "cost": 9848.65,
+   "value": 8271.35,
+   "pnl": -1577.3,
+   "pnl_pct": -0.1602,
+   "entry_z": -3.835
+  }
+ ],
+ "lab": {
+  "recipes_tested": 50288,
+  "best_is_sharpe": 1.083,
+  "candidates": 1,
+  "confirmed": 0
+ },
+ "discovery": {
+  "formulas": 9992,
+  "runs": [
+   {
+    "date": "2026-12-11",
+    "formulas": 5146,
+    "passed_train": 1,
+    "passed_validation": 1,
+    "passed_novelty": 1,
+    "candidates": 1,
+    "best_train_sharpe": 3.5497243600693964
+   },
+   {
+    "date": "2026-12-12",
+    "formulas": 4846,
+    "passed_train": 2,
+    "passed_validation": 2,
+    "passed_novelty": 2,
+    "candidates": 2,
+    "best_train_sharpe": 3.663930928182655
+   }
+  ],
+  "winners": [
+   {
+    "id": "163b733110",
+    "found": "2026-12-11",
+    "status": "paper-trading",
+    "oos_sharpe": 2.1776,
+    "oos_t": 5.7319,
+    "description": "LOW [1-week return] and [recent trading volume vs. its 6-month norm] together (interaction)"
+   },
+   {
+    "id": "00dcbe861c",
+    "found": "2026-12-12",
+    "status": "paper-trading",
+    "oos_sharpe": 2.4629,
+    "oos_t": 6.483,
+    "description": "LOW [[1-week return] and [recent trading volume vs. its 6-month norm] together (interaction)] vs. sector peers"
+   },
+   {
+    "id": "bc11c2deee",
+    "found": "2026-12-12",
+    "status": "retired-duplicate",
+    "oos_sharpe": 2.1862,
+    "oos_t": 5.7546,
+    "description": "LOW [recent trading volume vs. its 6-month norm] and [1-week return] together (interaction)"
+   }
+  ]
+ },
+ "holdings": {
+  "long": 237,
+  "short": 260
+ },
+ "alerts": [
+  {
+   "number": 19,
+   "title": "Discovery agent: invented a new signal that passed every test (bc11c2deee)",
+   "created": "2026-12-12T17:14:30Z",
+   "labels": [
+    "strategy-lab",
+    "discovery"
+   ]
+  },
+  {
+   "number": 18,
+   "title": "Discovery agent: invented a new signal that passed every test (00dcbe861c)",
+   "created": "2026-12-12T17:14:30Z",
+   "labels": [
+    "strategy-lab",
+    "discovery"
+   ]
+  },
+  {
+   "number": 17,
+   "title": "Market scan alerts: Dec 11, 2026",
+   "created": "2026-12-12T11:19:39Z",
+   "labels": [
+    "alert"
+   ]
+  },
+  {
+   "number": 16,
+   "title": "Discovery agent: invented a new signal that passed every test (163b733110)",
+   "created": "2026-12-11T18:21:53Z",
+   "labels": [
+    "strategy-lab",
+    "discovery"
+   ]
+  },
+  {
+   "number": 14,
+   "title": "Market scan alerts: Dec 07, 2026",
+   "created": "2026-12-08T07:14:01Z",
+   "labels": [
+    "alert"
+   ]
+  },
+  {
+   "number": 12,
+   "title": "Market scan alerts: Dec 07, 2026",
+   "created": "2026-12-07T22:52:30Z",
+   "labels": [
+    "alert"
+   ]
+  },
+  {
+   "number": 7,
+   "title": "Market scan alerts: Dec 01, 2026",
+   "created": "2026-12-02T00:29:22Z",
+   "labels": [
+    "alert"
+   ]
+  }
+ ],
+ "runs": {
+  "Discovery agent (invents new signals)": {
+   "when": "2026-12-12T16:29:55Z",
+   "conclusion": "success"
+  },
+  "Strategy lab (nightly search)": {
+   "when": "2026-12-12T12:02:30Z",
+   "conclusion": "success"
+  },
+  "Daily market scan": {
+   "when": "2026-12-12T11:16:48Z",
+   "conclusion": "success"
+  },
+  "Fetch SEC fundamentals": {
+   "when": "2026-12-05T20:08:56Z",
+   "conclusion": "success"
+  }
+ }
+}
