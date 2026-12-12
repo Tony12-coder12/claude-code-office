@@ -20,6 +20,13 @@ That's it: the server starts on <http://127.0.0.1:7321> and your browser opens. 
 
 ---
 
+## Market Scanner HQ
+
+This copy also contains **[Market Scanner HQ](market-hq/)**: a 3D isometric office where every agent and job of the
+market-scanner project is a person at a desk. Open `market-hq/Market-Scanner-HQ.html` by double-clicking it.
+
+---
+
 ## Why
 
 If you run five, ten, fifteen Claude Code terminals at once, you lose track fast:
