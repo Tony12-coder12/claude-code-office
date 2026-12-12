@@ -131,7 +131,7 @@ function summary() {
     const proj = f.cwd ? path.basename(f.cwd) : path.basename(path.dirname(file.includes(path.sep + 'subagents' + path.sep) ? path.dirname(path.dirname(file)) : file));
     files[file] = f.total;
     total += f.total;
-    const p = projects[proj] || (projects[proj] = { usd: 0, out: 0, inp: 0, cr: 0, msgs: 0, last: 0, sessions: 0, cwd: f.cwd });
+    const p = projects[proj] || (projects[proj] = { usd: 0, out: 0, inp: 0, cr: 0, msgs: 0, last: 0, sessions: 0, cwd: f.cwd, days: {} });
     if (!file.includes(path.sep + 'subagents' + path.sep)) p.sessions++;
     p.last = Math.max(p.last, f.last);
     for (const [d, byModel] of Object.entries(f.days)) {
@@ -142,6 +142,7 @@ function summary() {
         const mm = models[m] || (models[m] = [0, 0, 0, 0, 0, 0, 0]);
         for (let i = 0; i < 7; i++) mm[i] += v[i];
         p.usd += v[5]; p.out += v[1]; p.inp += v[0] + v[2] + v[3]; p.cr += v[4]; p.msgs += v[6];
+        p.days[d] = (p.days[d] || 0) + v[5];
       }
     }
     for (const [h, byModel] of Object.entries(f.hours)) {
@@ -184,7 +185,7 @@ function scan(first) {
     }
   }
   save();
-  parentPort.postMessage({ type: 'summary', data: summary(), scannedAt: Date.now(), took: Date.now() - t0, changed: todo.length, first });
+  parentPort.postMessage({ type: 'summary', data: summary(), scannedAt: Date.now(), started: t0, took: Date.now() - t0, changed: todo.length, first });
   scanning = false;
 }
 

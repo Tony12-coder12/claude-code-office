@@ -11,6 +11,8 @@ const path = require('path');
 const os = require('os');
 const { StringDecoder } = require('string_decoder');
 const { Worker } = require('worker_threads');
+const { createLedger } = require('./ledger.js');
+const { natureUsd, cacheSavings } = require('./pricing.js');
 
 const HOME = os.homedir();
 const HOST = '127.0.0.1';
@@ -29,6 +31,8 @@ let CSWAP_URL = null;
 let DEMO = false;
 let SITE = null;
 let demo = null;
+// Live ledger: every assistant message priced as it is ingested (see ledger.js). Replaced in start().
+let ledger = createLedger({ bootAt: Date.now() });
 
 function readJsonFile(f) {
   try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return null; }
@@ -310,6 +314,7 @@ function onAssistant(a, r, ts) {
     }
     const ctx = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
     if (ctx > 0) a.ctx = ctx;
+    ledger.add(a, msg, ts);
   }
   // Model generation: the "thinking" span from the last user/tool result up to this record.
   if (a.genStart != null) {
@@ -571,7 +576,10 @@ const usdCache = new Map();
 function usdOf(a) {
   const k = a.id + '|' + cost.ver;
   if (!usdCache.has(k)) { usdCache.set(k, sessionUsd(a)); if (usdCache.size > 2000) usdCache.clear(); }
-  return usdCache.get(k);
+  const base = usdCache.get(k);
+  if (base == null) return null;
+  // plus the live charges the last scan has not counted yet (a session's main agent includes its subagents)
+  return base + ledger.pendingBy(a.kind === 'main' ? 'root' : 'agent', a.id);
 }
 
 const pad2 = n => String(n).padStart(2, '0');
@@ -590,10 +598,48 @@ function costTotals() {
   const d = new Date(t);
   const hk = `${dayKey(t)}T${pad2(d.getHours())}`;
   const phk = `${dayKey(t - 3600e3)}T${pad2(new Date(t - 3600e3).getHours())}`;
-  return { today, week, month, all: s.total, hour: s.hours[hk] || 0, prevHour: s.hours[phk] || 0 };
+  // live charges not yet in the scan
+  const pd = ledger.pendingDays();
+  let pWeek = 0, pMonth = 0;
+  for (let i = 0; i < 7; i++) pWeek += pd[dayKey(t - i * 86400e3)] || 0;
+  for (const [k, v] of Object.entries(pd)) if (k.startsWith(mk)) pMonth += v;
+  return {
+    today: today + (pd[dayKey(t)] || 0), week: week + pWeek, month: month + pMonth, all: s.total + ledger.pendingTotal(),
+    hour: (s.hours[hk] || 0) + ledger.pendingBy('hour', hk), prevHour: (s.hours[phk] || 0) + ledger.pendingBy('hour', phk),
+  };
 }
 function costPayload() {
-  return { progress: cost.progress, scannedAt: cost.scannedAt, totals: costTotals() };
+  return { progress: cost.progress, scannedAt: cost.scannedAt, totals: costTotals(), q: ledger.seq };
+}
+
+// Finance view: daily history per project, expense by nature for this month and the recent journal.
+function financePayload() {
+  const s = cost.summary || { days: {}, projects: {}, total: 0 };
+  const t = now();
+  const mk = dayKey(t).slice(0, 7);
+  const days = {};
+  for (const [d, byModel] of Object.entries(s.days || {})) days[d] = Object.values(byModel).reduce((x, v) => x + v[5], 0);
+  for (const [d, v] of Object.entries(ledger.pendingDays())) days[d] = (days[d] || 0) + v;
+  const projects = {};
+  for (const [name, p] of Object.entries(s.projects || {})) {
+    projects[name] = { days: Object.assign({}, p.days || {}), sessions: p.sessions || 0, color: colorFor(name) };
+  }
+  for (const [name, pd] of Object.entries(ledger.pendingProjDays())) {
+    const p = projects[name] || (projects[name] = { days: {}, sessions: 0, color: colorFor(name) });
+    for (const [d, v] of Object.entries(pd)) p.days[d] = (p.days[d] || 0) + v;
+  }
+  const nature = { in: 0, out: 0, cw: 0, cr: 0, savings: 0 };
+  for (const [d, byModel] of Object.entries(s.days || {})) {
+    if (!d.startsWith(mk)) continue;
+    for (const [m, row] of Object.entries(byModel)) {
+      const n = natureUsd(m, row);
+      nature.in += n[0]; nature.out += n[1]; nature.cw += n[2]; nature.cr += n[3];
+      nature.savings += cacheSavings(m, row);
+    }
+  }
+  const pn = ledger.pendingNature()[mk];
+  if (pn) { nature.in += pn[0]; nature.out += pn[1]; nature.cw += pn[2]; nature.cr += pn[3]; nature.savings += pn[4]; }
+  return { now: t, q: ledger.seq, demo: DEMO, scannedAt: cost.scannedAt, days, projects, nature, ledger: ledger.recent(300) };
 }
 
 function startCostWorker() {
@@ -605,7 +651,7 @@ function startCostWorker() {
     else if (m.type === 'summary') {
       cost.summary = m.data;
       cost.ver++;
-      if (!m.cached) { cost.scannedAt = m.scannedAt; cost.progress = null; }
+      if (!m.cached) { cost.scannedAt = m.scannedAt; cost.progress = null; ledger.markScanned(m.started || 0); }
       for (const a of agents.values()) lastSent.delete(a.id);
     } else if (m.type === 'log') console.error('[cost]', m.msg);
     for (const res of clients) send(res, 'cost', costPayload());
@@ -624,7 +670,7 @@ function snapshot() {
   const list = [...agents.values()];
   const events = [];
   for (const a of list) for (const ev of a.events) if ((ev.e || t) >= cut) events.push(ev);
-  return { now: t, agents: list.map(a => summarize(a, t)), events };
+  return { now: t, agents: list.map(a => summarize(a, t)), events, charges: ledger.recent(300) };
 }
 
 function send(res, type, data) {
@@ -650,8 +696,9 @@ function tick() {
   outEvents.clear();
   const gone = [...removed];
   removed.clear();
-  if (changed.length || events.length || gone.length) {
-    for (const res of clients) send(res, 'tick', { now: t, agents: changed, events, removed: gone });
+  const charges = ledger.drain();
+  if (changed.length || events.length || gone.length || charges.length) {
+    for (const res of clients) send(res, 'tick', { now: t, agents: changed, events, removed: gone, charges });
   }
 }
 
@@ -707,6 +754,7 @@ function handler(req, res, next) {
     const { files, ...rest } = s;
     return json(res, { ...rest, ...costPayload() });
   }
+  if (url.pathname === '/api/finance') return json(res, financePayload());
   if (url.pathname === '/api/cswap') return cswap(body => json(res, body || '{"accounts":[]}'));
   // Optional private decorations live in public/local/ (git-ignored) and are never served in demo mode.
   if (DEMO && url.pathname.startsWith('/local/')) { res.writeHead(404); return res.end(); }
@@ -728,6 +776,7 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  ledger = createLedger({ bootAt: now(), trackScans: !DEMO, keep: 600 });
   if (DEMO) {
     demo = require('./demo.js')({ Agent, agents, ingest, colorFor });
     cost.summary = demo.costSummary(); cost.ver++; cost.scannedAt = now();
@@ -760,7 +809,7 @@ function createOffice(opts = {}) {
         if (e.code === 'EADDRINUSE') { console.error(`Port ${port} is busy. Is Claude Code Office already running? Try --port.`); process.exit(1); }
         throw e;
       });
-      srv.listen(port, host, () => cb && cb(`http://${host}:${port}/`));
+      srv.listen(port, host, () => cb && cb(`http://${host}:${srv.address().port}/`));
       return srv;
     },
   };
