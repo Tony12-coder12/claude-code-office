@@ -359,6 +359,17 @@ const tr = {
   'fin.a.spike': '{p}: ani harcama artışı',
   'fin.a.forecast': 'Ay sonu tahmini bütçenin üstünde',
   'fin.cleared': 'çözüldü',
+  // finance pavilion in the office
+  'fo.vault': 'Kasa',
+  'fo.bars': '40 külçeden <b>{n}</b> tanesi kaldı · bir külçe bütçenin %2,5\'i',
+  'fo.spent': '{b} bütçenin <b>{m}</b> tutarı harcandı ({p})',
+  'fo.left': 'bu ay {v} kaldı',
+  'fo.board': 'Büyük pano',
+  'fo.mtd': 'Ay başından', 'fo.fc': 'Tahmin', 'fo.burn': 'Hız',
+  'fo.accountant': 'Muhasebeci',
+  'fo.tray': 'Gelen faturalar',
+  'fo.trayTip': 'Kuryelerin getirdiği faturalar · şu ana kadar {n} adet',
+  'fo.eq': 'API liste fiyatıyla karşılığı, gerçek fatura değil.',
 };
 
 // ---------------------------------------------------------------- English
@@ -668,6 +679,17 @@ const en = {
   'fin.a.spike': '{p}: spending spike',
   'fin.a.forecast': 'Month-end forecast is above the budget',
   'fin.cleared': 'cleared',
+  // finance pavilion in the office
+  'fo.vault': 'Vault',
+  'fo.bars': '<b>{n}</b> of 40 gold bars left · one bar is 2.5% of the budget',
+  'fo.spent': 'Spent <b>{m}</b> of {b} ({p})',
+  'fo.left': '{v} left this month',
+  'fo.board': 'Big board',
+  'fo.mtd': 'Month to date', 'fo.fc': 'Forecast', 'fo.burn': 'Burn',
+  'fo.accountant': 'Accountant',
+  'fo.tray': 'Invoices in',
+  'fo.trayTip': 'Invoices the couriers brought in · {n} so far',
+  'fo.eq': 'At API list prices, not an actual bill.',
 };
 
 const dict = lang === 'tr' ? tr : en;

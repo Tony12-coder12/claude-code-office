@@ -7,9 +7,10 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const { createOffice } = require('../../server.js');
 
-export async function openDemo({ hash = '', width = 1600, height = 1000, scale = 1, init } = {}) {
+// office: createOffice options to use instead of the demo (e.g. { claudeDir, dataDir } for real mode on a fixture).
+export async function openDemo({ hash = '', width = 1600, height = 1000, scale = 1, init, office: opts } = {}) {
   const { chromium } = require('playwright');
-  const office = createOffice({ demo: true, loadConfigFiles: false, dataDir: path.join(os.tmpdir(), 'cco-browser-check') });
+  const office = createOffice(Object.assign({ demo: true, loadConfigFiles: false, dataDir: path.join(os.tmpdir(), 'cco-browser-check') }, opts));
   let srv;
   const base = await new Promise(resolve => { srv = office.listen(0, '127.0.0.1', resolve); });
   const browser = await chromium.launch();

@@ -651,7 +651,12 @@ main { flex: 1; min-height: 0; position: relative; }
   box-shadow: var(--shadow);
 }
 .of-ctl button:hover { color: var(--text); background: var(--panel-2); }
-.of-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.of-empty {
+  /* a pill at the top: the finance pavilion is still drawn in an empty office, so the message must not sit on it */
+  position: absolute; top: 60px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px);
+  padding: 7px 14px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text-2); text-align: center; pointer-events: none;
+}
 .of-tip .of-tn { font: 500 11px var(--mono); color: var(--faint); margin-left: 4px; }
 .of-tip .of-tp { margin: 7px 0 7px; }
 .of-tip .act { margin-top: 2px; }

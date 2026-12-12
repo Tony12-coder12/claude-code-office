@@ -1,25 +1,51 @@
-// The 3D office in the demo: characters, built-in add-ons (the finance pavilion), no add-on errors.
-// Until the finance add-on exists, a temporary stub stands in for it to prove the loader runs built-ins.
-import fs from 'fs';
+// The 3D office in the demo: characters, the finance pavilion built beside the building, one room per session,
+// no add-on errors. With --shot it saves docs/screenshots/office-finance.png.
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { openDemo, check, until } from './_demo.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const addon = path.join(here, '../../public/js/ofis-finance.js');
-const stub = !fs.existsSync(addon);
-if (stub) fs.writeFileSync(addon, 'export const areas = [];\nexport function decorate() { window.__decorated = (window.__decorated || 0) + 1; }\n');
-
-const env = await openDemo({ hash: 'ofis' });
+const shot = process.argv.includes('--shot');
+const env = await openDemo({ hash: 'ofis', scale: shot ? 2 : 1 });
 const { page } = env;
 try {
+  await until(page, () => window.__finOffice && window.__finOffice.built === true);
+  check(true, 'finance pavilion built');
   await page.waitForTimeout(6000);
-  const st = await page.evaluate(() => { const v = document.querySelector('#view-ofis'); return { chars: v.__ofis.chars, err: v.dataset.ekHata || null }; });
+  const st = await page.evaluate(async () => {
+    const v = document.querySelector('#view-ofis');
+    const s = await (await fetch('api/state')).json();
+    return {
+      chars: v.__ofis.chars, err: v.dataset.ekHata || null,
+      rooms: v.__ofis.rooms.length, mains: s.agents.filter(a => a.kind === 'main').length,
+      fo: window.__finOffice,
+    };
+  });
   check(st.chars > 10, `characters on screen (${st.chars})`);
+  check(st.rooms === st.mains && st.rooms > 0, `one room per live session (${st.rooms} rooms, ${st.mains} sessions)`);
   check(st.err === null, 'no add-on error' + (st.err ? ': ' + st.err : ''));
-  if (stub) check(await page.evaluate(() => window.__decorated >= 1), 'built-in add-on decorate() ran');
+  check(st.fo.bars >= 0 && st.fo.bars <= 40, `vault shows ${st.fo.bars} of 40 bars`);
+  check(st.fo.tickerFrames > 0, `ticker board redrawn (${st.fo.tickerFrames} frames)`);
+  if (shot) {
+    // zoom in on the pavilion (with the building beside it) so its sign, ticker and board are readable
+    const [px, py] = await page.evaluate(() => { const c = window.__finOffice.center; return document.querySelector('#view-ofis').__ofis.project(c.x - 1.5, 1, c.z); });
+    const box = await page.locator('#view-ofis').boundingBox();
+    await page.mouse.move(box.x + px, box.y + py);
+    await page.mouse.wheel(0, -700);
+    await page.waitForTimeout(800);
+    // then drag it from where it is to a little right of the middle, with the building on the left
+    const [qx, qy] = await page.evaluate(() => { const c = window.__finOffice.center; return document.querySelector('#view-ofis').__ofis.project(c.x, 1.5, c.z); });
+    await page.mouse.move(box.x + qx, box.y + qy);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.55, { steps: 12 });
+    await page.mouse.up();
+    await page.mouse.move(box.x + 5, box.y + box.height - 5);
+    await page.waitForTimeout(2500);
+    const out = path.join(here, '../../docs/screenshots/office-finance.png');
+    await page.screenshot({ path: out });
+    console.log('saved', path.relative(process.cwd(), out));
+  }
   check(env.errors.length === 0, 'no page errors' + (env.errors.length ? ': ' + env.errors.join(' | ') : ''));
 } finally {
   await env.close();
-  if (stub) fs.unlinkSync(addon);
 }

@@ -438,7 +438,7 @@ export function createOfis(root, ctx) {
   const labels = new Set();
   const signs = new Map();       // session id → sign label
   const themeOf = new Map();     // project → theme index; open projects get distinct colors when possible
-  let extras = null;             // add-on modules { mods: [{ mod, areas }], areas: all reserved areas }
+  let extras = null;             // add-on modules { mods: [{ mod, areas, builtin }], areas: all reserved areas }
   const extraLabels = [];
   const extraFrame = [];
   const extraMats = [];
@@ -619,7 +619,8 @@ export function createOfis(root, ctx) {
     world.baseBounds = { x0: bx0, x1: bx1, z0: bz0, z1: bz1 };
     world.lots = [];
     world.fitExtra = [];
-    if (extras && items.length) runExtras(g, areas);
+    // built-in add-ons draw on lots only, so they also run in an empty office; the local one needs rooms (its areas)
+    if (extras && (items.length || extras.mods.some(m => m.builtin))) runExtras(g, areas, items.length > 0);
 
     // screens: a single InstancedMesh
     const n = Math.max(1, world.screens.length);
@@ -1318,7 +1319,7 @@ export function createOfis(root, ctx) {
    *     centers 1.55 to the right of the centerline.
    * api.onRoadsChange(fn) → fn({ network, roads }) after every layout of the surroundings. Registered per build.
    */
-  function runExtras(g, areas) {
+  function runExtras(g, areas, full = true) {
     const batches = [];
     const lotCur = { front: 0, back: 0, left: 0, right: 0 };
     const tips = [];
@@ -1582,7 +1583,8 @@ export function createOfis(root, ctx) {
     // every add-on decorates the same api (so their lots line up); one failing does not stop the others
     const fail = err => { root.dataset.ekHata = String((err && err.message) || err); };
     const pending = [];
-    for (const { mod } of extras.mods) {
+    for (const { mod, builtin } of extras.mods) {
+      if (!full && !builtin) continue;
       try {
         const ret = mod.decorate(api);
         if (ret && typeof ret.then === 'function') pending.push(ret.catch(fail));
@@ -2443,7 +2445,7 @@ export function createOfis(root, ctx) {
         if (typeof mod.decorate !== 'function') return null;
         const list = Array.isArray(mod.areas) ? mod.areas : [{ id: 'main', w: mod.width, row: 'last' }];
         const areas = list.filter(x => x && x.id).map(x => ({ id: String(x.id), w: clamp(Number(x.w) || 6.5, 3, 16), row: x.row === 'first' ? 'first' : 'last' }));
-        return { mod, areas };
+        return { mod, areas, builtin: !optional };
       } catch (err) {
         if (!optional) logOnce('addon ' + rel, err);
         return null;
@@ -2452,7 +2454,7 @@ export function createOfis(root, ctx) {
     const mods = (await Promise.all([...BUILTIN_ADDONS.map(rel => load(rel, false)), load('local/ofis-extras.js', true)])).filter(Boolean);
     if (!mods.length) return;
     extras = { mods, areas: mods.flatMap(m => m.areas) };
-    world.sig = '';
+    world.sig = null;              // forces a rebuild, also of an empty office (whose room signature is '')
     if (visible) sync();
   })();
 
