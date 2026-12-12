@@ -5,6 +5,7 @@ import { createOfis } from './ofis.js';
 import { createAkis } from './akis.js';
 import { createMaliyet } from './maliyet.js';
 import { fin } from './fin-store.js';
+import { createFinans } from './finans.js';
 import './site.js';
 
 // ---------------------------------------------------------------- store
@@ -156,6 +157,7 @@ const views = {
   ofis: safeView('ofis', root => createOfis(root, ctx)),
   akis: safeView('akis', root => createAkis(root, ctx)),
   maliyet: safeView('maliyet', root => createMaliyet(root, ctx)),
+  finans: safeView('finans', root => createFinans(root, ctx)),
 };
 let current = null;
 
@@ -527,6 +529,7 @@ addEventListener('keydown', e => {
   if (e.key === '2') setView('ofis');
   if (e.key === '3') setView('akis');
   if (e.key === '4') setView('maliyet');
+  if (e.key === '5') setView('finans');
 });
 addEventListener('hashchange', () => { const v = location.hash.slice(1); if (views[v]) setView(v); });
 
