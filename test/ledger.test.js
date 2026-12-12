@@ -94,3 +94,11 @@ test('unpriced or synthetic models produce no charge', () => {
   assert.equal(L.add(MAIN, { id: 'z', model: '<synthetic>', usage: { output_tokens: 5 } }, BOOT + 1), null);
   assert.equal(L.add(MAIN, { id: 'y', model: 'gpt-4', usage: { output_tokens: 5 } }, BOOT + 1), null);
 });
+
+test('recent holds the newest charges by time even when they arrive out of order', () => {
+  const L = createLedger({ bootAt: BOOT, now: () => BOOT, keep: 3 });
+  // a backfill read one session after another: late records of A, then older records of B
+  for (const [id, ts] of [['a1', BOOT - 50], ['a2', BOOT - 10], ['b1', BOOT - 400], ['b2', BOOT - 20], ['b3', BOOT - 30]]) L.add(MAIN, msg(id, 100), ts);
+  assert.deepEqual(L.recent().map(c => c.id), ['b3', 'b2', 'a2']);
+  assert.deepEqual(L.recent(2).map(c => c.id), ['b2', 'a2']);
+});

@@ -57,8 +57,13 @@ function createLedger({ bootAt, trackScans = true, keep = 400, now = Date.now } 
     Object.defineProperty(c, 'at', { value: now(), enumerable: false });
     Object.defineProperty(c, 'day', { value: dayKey(ts), enumerable: false });
     Object.defineProperty(c, 'hour', { value: hourKey(ts), enumerable: false });
-    ring.push(c);
-    if (ring.length > keep) ring.splice(0, ring.length - keep);
+    // the ring holds the newest `keep` charges by time: a backfill reads one transcript after another
+    if (ring.length < keep || ts >= ring[0].ts) {
+      let lo = 0, hi = ring.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (ring[mid].ts <= ts) lo = mid + 1; else hi = mid; }
+      ring.splice(lo, 0, c);
+      if (ring.length > keep) ring.shift();
+    }
     if (c.live) {
       fresh.push(c);
       apply(c, 1);
