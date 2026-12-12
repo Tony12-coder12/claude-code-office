@@ -44,7 +44,7 @@ try {
     await page.mouse.move(box.x + 5, box.y + box.height - 5);
     await page.waitForTimeout(2500);
     const out = path.join(here, '../../docs/screenshots/office-finance.png');
-    await page.screenshot({ path: out });
+    await page.screenshot({ path: out, scale: 'css' });
     console.log('saved', path.relative(process.cwd(), out));
   }
 
@@ -78,7 +78,7 @@ try {
     await page.waitForTimeout(400);
     await page.mouse.move(box.x + 3, box.y + box.height - 3);
     const out = path.join(here, '../../docs/screenshots/office-couriers.png');
-    await page.screenshot({ path: out });
+    await page.screenshot({ path: out, scale: 'css' });
     console.log('saved', path.relative(process.cwd(), out));
   }
   check(env.errors.length === 0, 'no page errors' + (env.errors.length ? ': ' + env.errors.join(' | ') : ''));

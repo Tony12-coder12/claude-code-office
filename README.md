@@ -1,7 +1,7 @@
 # Claude Code Office
 
-**A live dashboard, 3D isometric office and cost tracker for your local Claude Code sessions and subagents.**
-See at a glance which terminal is waiting for you, what every agent and subagent is doing right now, and what your usage would cost at API prices. Runs on `localhost`, reads your local Claude Code data read-only, zero dependencies.
+**A live dashboard, 3D isometric office, cost tracker and finance department for your local Claude Code sessions and subagents.**
+See at a glance which terminal is waiting for you, what every agent and subagent is doing right now, and what your usage would cost at API prices, booked like a company's accounts. Runs on `localhost`, reads your local Claude Code data read-only, zero dependencies.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-7c6ff0)](LICENSE)
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-3c873a)
@@ -47,8 +47,18 @@ Claude Code Office answers those questions live, from the data Claude Code alrea
   - breakdowns per model and per project
   
   The first scan runs in a worker thread; after that only new bytes are read.
+- **The CFO's Office.** A Finance tab and a finance pavilion in the 3D office treat your agents like a department with a budget:
+  - **Finance tab.** Month to date against a monthly budget, a month-end forecast, the burn rate and the runway, and a chart of cumulative spend against the straight-line budget.
+  - **Cost centers.** Every project is a cost center with an allocation, actual spend, budget to date and a favorable/unfavorable variance. Its status is *ok*, *watch*, *over* or *unbudgeted*. Click an allocation to change it.
+  - **Books.** Expense by nature (input, output, cache writes, cache reads), job costing for finished subagent tasks, and a live general journal: every assistant message posts as *Dr AI compute expense / Cr API payable*.
+  - **Ticker and alerts.** A stock-ticker strip shows each open session's spend and its change. Alerts flag a project that goes over its allocation, runs ahead of budget, spends with no allocation or spikes, and a forecast that ends the month over budget.
+  - **Finance pavilion.** A glass building beside the office has an LED ticker, a big board with the month's numbers, accountants typing at ledger screens, and a vault whose gold bars run out as the budget is spent.
+  - **Money in motion.** Spend becomes invoices: couriers carry envelopes from each room to the accountants' in-tray (at most 10 at once). When a project goes over budget, the controller walks to its door with an *OVER BUDGET* sign, and a red beacon pulses over every room that is over budget or spiking.
+  
+  The monthly budget starts on *auto*: your last 30 days of spend scaled to the month and rounded up to a round figure, or $100 if there is no spend yet. Type a figure to set your own.
 - **Drawer with details.** Click any agent to see its last prompt, recap, last reply, tool mix, per-minute tokens and full event log.
 - **English and Turkish UI.** The language is detected from the browser and can be switched in the header.
+- **Keyboard.** `1` to `5` switch between Dashboard, Office, Timeline, Cost and Finance; `Esc` closes the drawer.
 - **Local, read-only, zero dependencies.** It binds to `127.0.0.1` only and never writes to `~/.claude`. It has no telemetry and no npm dependencies at runtime.
 
 | Dashboard | Timeline |
@@ -56,6 +66,10 @@ Claude Code Office answers those questions live, from the data Claude Code alrea
 | ![Dashboard with session cards, live activity and subagents](docs/screenshots/dashboard.png) | ![Timeline swimlanes for sessions and subagents](docs/screenshots/timeline.png) |
 | **Cost** | **Details** |
 | ![Cost tracker: daily cost by model, hourly cost, projects](docs/screenshots/cost.png) | ![Session drawer with tool mix and event log](docs/screenshots/drawer.png) |
+| **Finance** | **Finance pavilion** |
+| ![Finance tab: budget, forecast, burn rate, runway, cost centers](docs/screenshots/finance.png) | ![Finance pavilion beside the office: ticker, big board, accountants and the vault](docs/screenshots/office-finance.png) |
+
+![Over budget: red beacons over the rooms and the controller at a door with an OVER BUDGET sign](docs/screenshots/office-couriers.png)
 
 *All screenshots come from `--demo` mode (fictional projects).*
 
@@ -96,6 +110,10 @@ npm start            # or double-click start-windows.bat  (macOS/Linux: ./start-
 
 The server tails these files once per second. It reads only the last few MB of long transcripts on first start, then only the new bytes. It turns the records into agent states and events, and streams them to the browser over Server-Sent Events. Nothing is uploaded anywhere.
 
+**The live ledger.** As each new assistant message is read, the server prices it once and streams it to the browser as a *charge* (project, agent, dollars, time). That is what the journal, the ticker and the couriers run on. Messages the cost scan has not counted yet are added on top of its totals, and nothing is counted twice: not the transcript tails read at startup, and not the repeated records of one streamed message. `/api/finance` gives the Finance tab each day's and each project's spend, plus this month's expense by nature.
+
+**Budgets stay in your browser.** The monthly budget and per-project allocations are saved in the browser's `localStorage`. They are not sent to the server or written to disk, so another browser starts on *auto* again. Demo mode keeps its own separate budget.
+
 ## About the cost numbers
 
 The cost view shows what your token usage **would cost at Anthropic API list prices**. If you use Claude Code with a Pro/Max subscription, this is **not your bill**. It is a way to see how heavy your usage is and where it goes.
@@ -103,7 +121,8 @@ The cost view shows what your token usage **would cost at Anthropic API list pri
 - Every assistant message's `usage` is priced as input + output + cache writes (5 min = 1.25× input, 1 h = 2× input) + cache reads, per model.
 - Messages are de-duplicated by message id, so streamed records are not double-counted.
 - Transcripts that Claude Code has already deleted cannot be counted, so totals start at your oldest transcript.
-- Prices are in [`cost-worker.js`](cost-worker.js); update them there if Anthropic changes its pricing.
+- Prices are in [`pricing.js`](pricing.js), shared by the cost tracker and the live ledger; update them there if Anthropic changes its pricing.
+- The Finance tab and the pavilion use the same numbers: budgets, forecasts and invoices are all API list-price equivalents, not money you owe.
 
 ## Configuration (optional)
 
@@ -168,6 +187,7 @@ Görünümler:
 - **Ofis:** her oturumun bir oda olduğu 3D izometrik bina.
 - **Akış:** oturum ve alt ajan kulvarlarında zaman çizelgesi.
 - **Maliyet:** günlük ve saatlik grafikler, model ve proje kırılımı.
+- **Finans:** ajanlarının bu ayki defteri. Aylık bütçe ve ay sonu tahmini, masraf merkezi olarak projeler, canlı yevmiye defteri ve uyarılar. Ofisteki finans binasında kuryeler faturaları muhasebecilere taşır; bütçesini aşan odanın kapısına mali kontrolör gelir.
 
 ```bash
 npx github:azorkai/claude-code-office          # başlat ve tarayıcıyı aç
@@ -177,6 +197,8 @@ npx github:azorkai/claude-code-office --demo   # uydurma verili demo ofis
 - Yalnızca `127.0.0.1`'e bağlanır, `~/.claude` altını salt okur, hiçbir yere veri göndermez.
 - Arayüz dili tarayıcıya göre seçilir, üst çubuktan değiştirilebilir.
 - Maliyet rakamları aboneliğinle ödediğin tutar değil, aynı kullanımın **API liste fiyatıyla karşılığıdır**.
+- Bütçeler yalnızca bu tarayıcıda (`localStorage`) saklanır.
+- Klavye: `1`–`5` görünümler arasında geçer, `Esc` ayrıntı panelini kapatır.
 
 ---
 

@@ -16,7 +16,7 @@ try {
 
   if (shot) {
     await page.waitForTimeout(2500);
-    await page.screenshot({ path: 'docs/screenshots/finance.png' });
+    await page.screenshot({ path: 'docs/screenshots/finance.png', scale: 'css' });   // rendered at 2x, saved 1600x1000 like the others
     console.log('screenshot: docs/screenshots/finance.png');
   }
 
