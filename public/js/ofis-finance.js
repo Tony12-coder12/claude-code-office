@@ -2,8 +2,11 @@
 // contract" in ofis.js). A glass pavilion on a lot to the right of the building, where the hall entrances are:
 // a marble floor, an LED ticker board quoting every session like a stock, a vault whose gold bars run out as the
 // month's budget is spent, three accountants typing, an in-tray for invoices, and a big board on a pole with the
-// month to date, the forecast and the burn rate. Every amount comes from fin-store: API list-price equivalents.
+// month to date, the forecast and the burn rate. Money moves: couriers carry every session's spend to the in-tray
+// as invoices, a controller walks to the door of a room whose cost center went over its allocation, and red beacons
+// flash over rooms that are over or spiking. Every amount comes from fin-store: API list-price equivalents.
 import { fin } from './fin-store.js';
+import { invoiceStep, accrue } from './fin-model.js';
 import { fmtUsd, esc } from './util.js';
 import { t as msg, fmtPct } from './i18n.js';
 
@@ -17,6 +20,15 @@ const TICK_SPEED = 150;                       // ticker scroll, canvas px per se
 const debug = window.__finOffice = window.__finOffice ||
   { built: false, couriers: 0, delivered: 0, controllerTrips: 0, beacons: 0, bars: null, tickerFrames: 0, frames: 0 };
 let shownBars = null;                         // bars on the stack; kept across rebuilds so a rebuild does not replay a flight
+const MAX_COURIERS = 10;
+const COURIER_SPEED = 2.2, BOSS_OUT = 2.7, BOSS_BACK = 1.9, HOLD_S = 8, STRIDE = 1.15;
+// kept across rebuilds: each room's tab (spend not yet invoiced), live spend not yet seen by the animation, the cost
+// centers already known to be over, and the controller's queue of trips (projects)
+const acc = new Map(), owed = new Map(), overSeen = new Set(), tripQueue = [];
+fin.on((type, p) => {
+  if (type !== 'charges' || !p.live) return;
+  for (const c of p.charges) if (c.r && c.usd > 0) owed.set(c.r, (owed.get(c.r) || 0) + c.usd);
+});
 
 const usd2 = v => fmtUsd(v, { digits: 2 });
 export const barsFor = s => (s && s.ready && s.budget > 0 ? Math.round(BARS * Math.max(0, 1 - s.mtd / s.budget)) : BARS);
@@ -517,6 +529,310 @@ export function decorate(api) {
     }
   };
 
+  // ---------------------------------------------------------------- money in motion
+  // Walkers move in world coordinates (api.group); lot-local points are offset by the lot's position.
+  const LX = lot.position.x, LZ = lot.position.z;
+  const plan = api.layout();
+  const doorZ = LZ + D / 2, walkX = LX - 0.7;
+  const padDoor = { x: LX, z: doorZ }, inside = { x: LX + 0.45, z: doorZ };
+  const trayStand = { x: LX + TRX - 0.5, z: LZ + TRZ };
+  // a room's way to the pavilion: from inside by its door out to the hall lane, along the lane out of the entrance,
+  // then the walk line between the building and the pavilion (clear of the planters on the building's edge), and
+  // in through the pavilion door
+  const route = id => {
+    const r = plan.rooms.find(x => x.id === id);
+    const hall = r && plan.halls[r.hall];
+    if (!hall) return null;
+    return {
+      door: { x: r.doorX, z: r.door === 'back' ? r.z0 : r.z1 }, lane: hall.lane,
+      pts: [
+        { x: r.doorX, z: r.door === 'back' ? r.z0 + 0.7 : r.z1 - 0.7 }, { x: r.doorX, z: hall.lane },
+        { x: plan.entryX, z: hall.lane }, { x: walkX, z: hall.lane }, { x: walkX, z: doorZ }, inside,
+      ],
+    };
+  };
+  const turn = (root, head, dt) => {
+    const d = Math.atan2(Math.sin(head - root.rotation.y), Math.cos(head - root.rotation.y));
+    root.rotation.y += d * Math.min(1, dt * 10);
+  };
+  // moves walker w along w.pts from w.i; true once it has reached the last point
+  const walkOn = (w, dt, speed) => {
+    const p = w.f.root.position;
+    let left = speed * dt;
+    while (left > 1e-6 && w.i < w.pts.length) {
+      const q = w.pts[w.i], dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
+      if (d < 1e-3) { w.i++; continue; }
+      const m = Math.min(d, left);
+      p.x += dx / d * m;
+      p.z += dz / d * m;
+      left -= m;
+      w.dist += m;
+      w.head = Math.atan2(dx, dz);
+      if (m >= d - 1e-6) w.i++;
+    }
+    turn(w.f.root, w.head, dt);
+    return w.i >= w.pts.length;
+  };
+  // the office's walk cycle: legs ±0.6 rad, arms ±0.55, a little bob
+  const stride = (f, dist, swingRight = true) => {
+    const ph = dist / STRIDE * Math.PI * 2, sn = Math.sin(ph);
+    f.legL.rotation.x = sn * 0.6;
+    f.legR.rotation.x = -sn * 0.6;
+    f.armL.rotation.x = -sn * 0.55;
+    if (swingRight) f.armR.rotation.x = sn * 0.55;
+    f.hip.position.y = 0.42 + Math.abs(Math.cos(ph)) * 0.025;
+  };
+  const near = (p, q, r) => Math.abs(p.x - q.x) < r && Math.abs(p.z - q.z) < r;
+  const doors = (p, rt) => {
+    if (near(p, padDoor, 1.7)) door.want = 1;
+    if (rt && near(p, rt.door, 1.3)) api.openDoorsNear(rt.door.x, rt.door.z);
+  };
+
+  // couriers: a pool of ten in yellow, each with a white envelope in the right hand
+  const couriers = [];
+  const envMat = api.mat('#ffffff');
+  for (let i = 0; i < MAX_COURIERS; i++) {
+    const f = api.person({ skin: skins[(i * 5 + 2) % skins.length], hair: hairs[(i * 3 + 1) % hairs.length], hairStyle: i % 5, shirt: '#f2c230', pants: '#3b4252' });
+    const env = new THREE.Mesh(api.geo.box, envMat);
+    env.scale.set(0.26, 0.17, 0.03);
+    env.position.set(0, -0.36, 0.07);
+    f.armR.add(env);
+    f.root.visible = false;
+    api.group.add(f.root);
+    couriers.push({ f, state: 'free', pts: null, i: 0, dist: 0, head: 0, wait: 0, t: 0, usd: 0, rt: null, dropped: false });
+  }
+  const spawn = (rt, usd, wait) => {
+    const c = couriers.find(x => x.state === 'free');
+    if (!c) return;
+    Object.assign(c, { state: 'wait', rt, pts: [...rt.pts, trayStand], i: 1, dist: 0, wait, usd, t: 0, dropped: false });
+    c.f.root.position.set(rt.pts[0].x, 0, rt.pts[0].z);
+    c.f.root.scale.setScalar(1);
+    c.head = c.f.root.rotation.y = Math.atan2(rt.pts[1].x - rt.pts[0].x, rt.pts[1].z - rt.pts[0].z);
+  };
+  // "+$x" rising from the in-tray on every delivery (a small pool of sprites)
+  const floaters = [];
+  for (let i = 0; i < 6; i++) {
+    const tex = api.canvasTexture(256, 80, () => {});
+    const mat = api.material(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(0.95, 0.3, 1);
+    sp.renderOrder = 5;
+    sp.visible = false;
+    lot.add(sp);
+    floaters.push({ sp, mat, tex, t: -1 });
+  }
+  const floatUp = text => {
+    const fl = floaters.find(x => x.t < 0) || floaters.reduce((a, b) => (a.t > b.t ? a : b));
+    const g = fl.tex.image.getContext('2d');
+    g.clearRect(0, 0, 256, 80);
+    g.font = '800 54px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 8;
+    g.strokeStyle = 'rgba(8,28,16,.85)';
+    g.strokeText(text, 128, 42);
+    g.fillStyle = '#3ddc84';
+    g.fillText(text, 128, 42);
+    fl.tex.needsUpdate = true;
+    fl.t = 0;
+    fl.sp.visible = true;
+  };
+  const deliver = usd => {
+    debug.delivered++;
+    tray.pulse = 1;
+    floatUp('+' + usd2(usd));
+  };
+  let lastSpawn = -1;
+  const spawnDue = t => {
+    if (t - lastSpawn < 0.25) return;
+    lastSpawn = t;
+    if (!owed.size) return;
+    const step = invoiceStep(fin.snap().hourRate);
+    let free = couriers.filter(c => c.state === 'free').length;
+    for (const [id, usd] of owed) {
+      owed.delete(id);
+      const rt = route(id);
+      if (!rt) continue;                                      // not a room in this layout (dormant, or just gone)
+      const n = accrue(acc, id, usd, step, free);
+      for (let k = 0; k < n; k++) spawn(rt, step, k * 0.8);
+      free -= n;
+    }
+  };
+  const courierFrame = (t, dt) => {
+    let walking = 0, lead = null;
+    for (const c of couriers) {
+      if (c.state === 'free') continue;
+      const f = c.f;
+      if (c.state === 'wait') {
+        c.wait -= dt;
+        if (c.wait <= 0) { c.state = 'walk'; f.root.visible = true; }
+        continue;
+      }
+      walking++;
+      if (c.state === 'walk') {
+        const done = walkOn(c, dt, COURIER_SPEED);
+        stride(f, c.dist, false);
+        f.armR.rotation.x = -0.75;                            // holds the envelope out in front
+        doors(f.root.position, c.rt);
+        if (!lead) lead = f.root.position;
+        if (done) { c.state = 'drop'; c.t = 0; }
+      } else {
+        c.t += dt;
+        turn(f.root, Math.PI / 2, dt);                        // face the tray (+x)
+        f.armR.rotation.x = -1.25;
+        if (c.t >= 0.35 && !c.dropped) { c.dropped = true; deliver(c.usd); }
+        if (c.t >= 0.55) {
+          const k = Math.min(1, (c.t - 0.55) / 0.4);
+          f.root.scale.setScalar(Math.max(0.001, 1 - k));
+          if (k >= 1) { c.state = 'free'; f.root.visible = false; }
+        }
+      }
+    }
+    debug.couriers = walking;
+    debug.courierAt = lead && { x: lead.x, z: lead.z };
+    for (const fl of floaters) {
+      if (fl.t < 0) continue;
+      fl.t += dt;
+      const k = fl.t / 1.5;
+      fl.sp.position.set(TRX, 1.05 + k * 0.9, TRZ);
+      fl.mat.opacity = Math.max(0, 1 - k * k);
+      if (k >= 1) { fl.t = -1; fl.sp.visible = false; }
+    }
+  };
+
+  // the controller: dark suit, red tie, seated at the desk in front; walks to a room whose cost center went over
+  // its allocation, holds up an "Over budget" sign at its door for eight seconds, then walks back (one trip at a time)
+  const seat = { x: LX + CX, z: LZ + CZ + 0.72 }, aside = { x: LX + CX - 1.15, z: LZ + CZ + 0.85 };
+  const boss = api.person({ skin: skins[3 % skins.length], hair: '#a7abb3', hairStyle: 1, shirt: '#2b3140', pants: '#1f2430', pose: 'sit' });
+  const tie = new THREE.Mesh(api.geo.box, api.mat('#b3212e'));
+  tie.scale.set(0.07, 0.24, 0.02);
+  tie.position.set(0, 0.2, 0.145);
+  boss.upper.add(tie);
+  boss.root.position.set(seat.x, 0, seat.z);
+  boss.root.rotation.y = Math.PI;
+  api.group.add(boss.root);
+  api.nameTag(boss.root, msg('fo.controller'));
+  const signTex = api.canvasTexture(512, 220, () => {});
+  const sign2 = new THREE.Group();
+  const plate = new THREE.Mesh(api.geo.box, api.mat('#f4f4f4'));
+  plate.scale.set(0.98, 0.44, 0.03);
+  const face = own(new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.395), api.material(new THREE.MeshBasicMaterial({ map: signTex }))));
+  face.position.z = 0.017;
+  const stick = new THREE.Mesh(api.geo.box, api.mat('#8a6a4a'));
+  stick.scale.set(0.035, 0.45, 0.035);
+  stick.position.y = -0.4;
+  sign2.add(plate, face, stick);
+  sign2.position.set(0, 1.72, 0.08);
+  sign2.visible = false;
+  boss.root.add(sign2);
+  const paintSign = project => {
+    const g = signTex.image.getContext('2d');
+    g.fillStyle = '#d62f3a';
+    g.fillRect(0, 0, 512, 220);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 10;
+    g.strokeRect(10, 10, 492, 200);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '900 64px system-ui, sans-serif';
+    g.fillText(msg('fo.overSign'), 256, 92, 460);
+    g.font = '700 38px system-ui, sans-serif';
+    g.fillText(String(project), 256, 160, 460);
+    signTex.needsUpdate = true;
+  };
+  const bw = { f: boss, state: 'seated', pts: null, i: 0, dist: 0, head: Math.PI, t: 0, rt: null };
+  const bossFrame = dt => {
+    if (bw.state === 'seated') {
+      while (tripQueue.length) {
+        const project = tripQueue.shift();
+        const q = fin.snap().quotes.find(x => x.project === project);
+        const rt = q && route(q.id);
+        if (!rt) continue;
+        Object.assign(bw, { state: 'out', rt, pts: [aside, ...rt.pts.slice(1).reverse()], i: 0, dist: 0 });
+        boss.setPose('stand');
+        paintSign(project);
+        break;
+      }
+      return;
+    }
+    api.wake();                                               // a trip is an event: keep the frame rate up while it lasts
+    if (bw.state === 'hold') {
+      bw.t += dt;
+      turn(boss.root, bw.rt.door.z > bw.rt.lane ? 0 : Math.PI, dt);
+      boss.armL.rotation.x = boss.armR.rotation.x = -2.75 + Math.sin(bw.t * 6) * 0.08;
+      api.openDoorsNear(bw.rt.door.x, bw.rt.door.z);
+      if (bw.t >= HOLD_S) {
+        Object.assign(bw, { state: 'back', pts: [...bw.pts.slice(0, -1).reverse(), seat], i: 0 });
+        sign2.visible = false;
+      }
+    } else {
+      const done = walkOn(bw, dt, bw.state === 'out' ? BOSS_OUT : BOSS_BACK);
+      stride(boss, bw.dist);
+      doors(boss.root.position, bw.rt);
+      if (done && bw.state === 'out') {
+        Object.assign(bw, { state: 'hold', t: 0 });
+        sign2.visible = true;
+        debug.controllerTrips++;
+      } else if (done) {
+        bw.state = 'seated';
+        boss.setPose('sit');
+        boss.root.position.set(seat.x, 0, seat.z);
+        boss.root.rotation.y = Math.PI;
+      }
+    }
+    sign2.rotation.y = Math.PI / 4 - boss.root.rotation.y;    // the sign faces the camera
+    debug.controller = { state: bw.state, x: boss.root.position.x, z: boss.root.position.z };
+  };
+  const watchCenters = s => {
+    if (!s.ready) return;
+    for (const c of s.centers) {
+      if (c.status !== 'over') overSeen.delete(c.project);
+      else if (!overSeen.has(c.project)) { overSeen.add(c.project); tripQueue.push(c.project); }
+    }
+  };
+
+  // beacons: a red dome with a pulsing glow on the back wall of every room that is over its allocation or spiking
+  const domeGeo = api.material(new THREE.SphereGeometry(0.23, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2));
+  const glowGeo = api.material(new THREE.SphereGeometry(0.62, 16, 10));
+  const beamGeo = api.material(new THREE.CylinderGeometry(0.34, 0.07, 1.6, 20, 1, true));   // widens upward
+  const domeMat = api.material(new THREE.MeshBasicMaterial({ color: '#ff2a2a' }));
+  const glowMat = api.material(new THREE.MeshBasicMaterial({ color: '#ff3b3b', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const beamMat = api.material(new THREE.MeshBasicMaterial({ color: '#ff4040', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const baseMat = api.mat('#2b2f38');
+  const beacons = api.rooms().map(r => {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(api.geo.cyl, baseMat);
+    base.scale.set(0.4, 0.07, 0.4);
+    base.position.y = 0.035;
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.position.y = 0.07;
+    const glow = new THREE.Mesh(glowGeo, glowMat);
+    glow.position.y = 0.18;
+    glow.renderOrder = 3;
+    const beam = new THREE.Mesh(beamGeo, beamMat);      // a light shaft, visible from the zoomed-out view
+    beam.position.y = 0.95;
+    beam.renderOrder = 3;
+    g.add(base, dome, glow, beam);
+    g.position.set(r.center.x, api.wallH + 0.04, r.rect.z0 + 0.08);
+    g.visible = false;
+    api.group.add(g);
+    return { id: r.id, g, glow };
+  });
+  const updateBeacons = s => {
+    const hot = new Set(s.quotes.filter(q => q.status === 'over' || q.status === 'spike').map(q => q.id));
+    let n = 0;
+    for (const b of beacons) { b.g.visible = hot.has(b.id); if (b.g.visible) n++; }
+    debug.beacons = n;
+  };
+  const beaconFrame = t => {
+    const p = 0.5 + 0.5 * Math.sin(t * Math.PI * 4);          // 2 Hz
+    domeMat.color.setRGB(0.55 + 0.45 * p, 0.04 + 0.14 * p, 0.04 + 0.14 * p);
+    glowMat.opacity = 0.1 + 0.42 * p;
+    beamMat.opacity = 0.05 + 0.2 * p;
+    for (const b of beacons) if (b.g.visible) b.glow.scale.setScalar(0.65 + 0.6 * p);
+  };
+
   // ---- the live loop: numbers once a second, the ticker at ~12 fps, the screens at ~4 fps
   let lastSec = -1, lastScreen = -1;
   const series = Array.from({ length: 22 }, (_, i) => 50 + Math.sin(i * 0.7) * 6 + i * 0.8);
@@ -531,7 +847,13 @@ export function decorate(api) {
       const n = barsFor(s);
       if (n !== shownBars) setBars(n, true);
       refreshTips(s);
+      watchCenters(s);
+      updateBeacons(s);
     }
+    spawnDue(t);
+    courierFrame(t, dt);
+    bossFrame(dt);
+    beaconFrame(t);
     if (t - lastTick >= 1 / TICK_FPS || lastTick < 0) { drawTicker(lastTick < 0 ? 0 : t - lastTick); lastTick = t; }
     if (t - lastScreen >= 1 / SCREEN_FPS || lastScreen < 0) {
       lastScreen = t;

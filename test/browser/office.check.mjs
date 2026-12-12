@@ -1,5 +1,7 @@
 // The 3D office in the demo: characters, the finance pavilion built beside the building, one room per session,
-// no add-on errors. With --shot it saves docs/screenshots/office-finance.png.
+// no add-on errors; couriers carry invoices to the pavilion (never more than 10 at once); with a tiny budget
+// the controller walks to a room and red beacons light up over the rooms.
+// With --shot it saves docs/screenshots/office-finance.png and office-couriers.png.
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { openDemo, check, until } from './_demo.mjs';
@@ -42,6 +44,40 @@ try {
     await page.mouse.move(box.x + 5, box.y + box.height - 5);
     await page.waitForTimeout(2500);
     const out = path.join(here, '../../docs/screenshots/office-finance.png');
+    await page.screenshot({ path: out });
+    console.log('saved', path.relative(process.cwd(), out));
+  }
+
+  // couriers: sample every 500 ms; at least one invoice delivered within 40 s, never more than 10 walking
+  let maxCouriers = 0, delivered = 0;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 40000) {
+    const fo = await page.evaluate(() => window.__finOffice);
+    maxCouriers = Math.max(maxCouriers, fo.couriers);
+    delivered = fo.delivered;
+    if (delivered >= 3 && Date.now() - t0 > 15000) break;
+    await page.waitForTimeout(500);
+  }
+  check(delivered >= 1, `invoices delivered to the pavilion (${delivered})`);
+  check(maxCouriers >= 1 && maxCouriers <= 10, `couriers walking at once: at most ${maxCouriers} (limit 10)`);
+
+  // over budget: a $100 budget puts every cost center over; the controller makes a trip, beacons light up
+  await page.evaluate(() => localStorage.setItem('cco.fin.demo', '{"budget":100,"overrides":{}}'));
+  await page.reload();
+  await until(page, () => window.__finOffice && window.__finOffice.controllerTrips >= 1 && window.__finOffice.beacons >= 1, null, 30000);
+  const fo = await page.evaluate(() => window.__finOffice);
+  check(fo.controllerTrips >= 1, `controller trips (${fo.controllerTrips})`);
+  check(fo.beacons >= 1, `beacons over rooms (${fo.beacons})`);
+  if (shot) {
+    // zoom in around the controller while he holds up the sign at the room's door (the hold lasts 8 s)
+    await until(page, () => window.__finOffice.controller.state === 'hold', null, 40000);
+    const box = await page.locator('#view-ofis').boundingBox();
+    const at = await page.evaluate(() => { const c = window.__finOffice.controller; return document.querySelector('#view-ofis').__ofis.project(c.x, 1, c.z); });
+    await page.mouse.move(box.x + at[0], box.y + at[1]);
+    await page.mouse.wheel(0, -900);
+    await page.waitForTimeout(400);
+    await page.mouse.move(box.x + 3, box.y + box.height - 3);
+    const out = path.join(here, '../../docs/screenshots/office-couriers.png');
     await page.screenshot({ path: out });
     console.log('saved', path.relative(process.cwd(), out));
   }

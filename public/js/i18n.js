@@ -370,6 +370,8 @@ const tr = {
   'fo.tray': 'Gelen faturalar',
   'fo.trayTip': 'Kuryelerin getirdiği faturalar · şu ana kadar {n} adet',
   'fo.eq': 'API liste fiyatıyla karşılığı, gerçek fatura değil.',
+  'fo.controller': 'Mali kontrolör',
+  'fo.overSign': 'BÜTÇE AŞILDI',
 };
 
 // ---------------------------------------------------------------- English
@@ -690,6 +692,8 @@ const en = {
   'fo.tray': 'Invoices in',
   'fo.trayTip': 'Invoices the couriers brought in · {n} so far',
   'fo.eq': 'At API list prices, not an actual bill.',
+  'fo.controller': 'Controller',
+  'fo.overSign': 'OVER BUDGET',
 };
 
 const dict = lang === 'tr' ? tr : en;
