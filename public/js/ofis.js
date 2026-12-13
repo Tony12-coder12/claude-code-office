@@ -24,6 +24,7 @@ const DOOR_W = 0.9, DOOR_H = 1.72;
 const WALK = 2.2;                         // units / s
 const HALL_D = 5.0, HALL_OPEN_D = 3.6, HALL_GAP = 0.18;  // depth of the hall between two rows / of the open hall in front
 const FRAME_MS = 1000 / 30;
+const BUILTIN_ADDONS = ['js/ofis-finance.js'];   // office add-ons that ship with the app (same contract as local/ofis-extras.js)
 const VIEW = new THREE.Vector3(1, 0.9, 1).normalize();
 const LIGHT = new THREE.Vector3(0.55, 1, 0.8).normalize();
 const YELLOW = '#fab219';
@@ -437,7 +438,7 @@ export function createOfis(root, ctx) {
   const labels = new Set();
   const signs = new Map();       // session id → sign label
   const themeOf = new Map();     // project → theme index; open projects get distinct colors when possible
-  let extras = null;             // optional local decoration module { mod, w }
+  let extras = null;             // add-on modules { mods: [{ mod, areas, builtin }], areas: all reserved areas }
   const extraLabels = [];
   const extraFrame = [];
   const extraMats = [];
@@ -618,7 +619,8 @@ export function createOfis(root, ctx) {
     world.baseBounds = { x0: bx0, x1: bx1, z0: bz0, z1: bz1 };
     world.lots = [];
     world.fitExtra = [];
-    if (extras && items.length) runExtras(g, areas);
+    // built-in add-ons draw on lots only, so they also run in an empty office; the local one needs rooms (its areas)
+    if (extras && (items.length || extras.mods.some(m => m.builtin))) runExtras(g, areas, items.length > 0);
 
     // screens: a single InstancedMesh
     const n = Math.max(1, world.screens.length);
@@ -1317,7 +1319,7 @@ export function createOfis(root, ctx) {
    *     centers 1.55 to the right of the centerline.
    * api.onRoadsChange(fn) → fn({ network, roads }) after every layout of the surroundings. Registered per build.
    */
-  function runExtras(g, areas) {
+  function runExtras(g, areas, full = true) {
     const batches = [];
     const lotCur = { front: 0, back: 0, left: 0, right: 0 };
     const tips = [];
@@ -1578,12 +1580,18 @@ export function createOfis(root, ctx) {
       }
       applyBounds();
     };
-    let ret;
-    try { ret = extras.mod.decorate(api); } catch (err) { root.dataset.ekHata = String((err && err.message) || err); }
-    if (ret && typeof ret.then === 'function') {
-      finish();                                     // show the synchronous part right away
-      ret.then(finish, err => { root.dataset.ekHata = String((err && err.message) || err); finish(); });
-    } else finish();
+    // every add-on decorates the same api (so their lots line up); one failing does not stop the others
+    const fail = err => { root.dataset.ekHata = String((err && err.message) || err); };
+    const pending = [];
+    for (const { mod, builtin } of extras.mods) {
+      if (!full && !builtin) continue;
+      try {
+        const ret = mod.decorate(api);
+        if (ret && typeof ret.then === 'function') pending.push(ret.catch(fail));
+      } catch (err) { fail(err); }
+    }
+    finish();                                       // show the synchronous part right away
+    if (pending.length) Promise.all(pending).then(finish);
   }
 
   function areaApi(g, ar, batches) {
@@ -2425,21 +2433,29 @@ export function createOfis(root, ctx) {
     } catch (err) { logOnce('frame', err); }
   }
 
-  // optional local decoration module: if missing (404) or broken it is skipped silently and no space is reserved
+  // Add-on modules: the built-in ones that ship with the app, then the optional local one
+  // (local/ofis-extras.js; if missing (404) or broken it is skipped silently and no space is reserved).
+  // A module may reserve areas inside the building, or none (`areas = []`) and draw on lots only.
   (async () => {
-    try {
-      const url = new URL('local/ofis-extras.js', document.baseURI).href;
-      const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-      if (!res.ok) return;
-      const mod = await import(url);
-      if (typeof mod.decorate !== 'function') return;
-      const list = Array.isArray(mod.areas) ? mod.areas : [{ id: 'main', w: mod.width, row: 'last' }];
-      const areas = list.filter(x => x && x.id).map(x => ({ id: String(x.id), w: clamp(Number(x.w) || 6.5, 3, 16), row: x.row === 'first' ? 'first' : 'last' }));
-      if (!areas.length) return;
-      extras = { mod, areas };
-      world.sig = '';
-      if (visible) sync();
-    } catch { /* no add-on */ }
+    const load = async (rel, optional) => {
+      try {
+        const url = new URL(rel, document.baseURI).href;
+        if (optional) { const res = await fetch(url, { method: 'HEAD', cache: 'no-store' }); if (!res.ok) return null; }
+        const mod = await import(url);
+        if (typeof mod.decorate !== 'function') return null;
+        const list = Array.isArray(mod.areas) ? mod.areas : [{ id: 'main', w: mod.width, row: 'last' }];
+        const areas = list.filter(x => x && x.id).map(x => ({ id: String(x.id), w: clamp(Number(x.w) || 6.5, 3, 16), row: x.row === 'first' ? 'first' : 'last' }));
+        return { mod, areas, builtin: !optional };
+      } catch (err) {
+        if (!optional) logOnce('addon ' + rel, err);
+        return null;
+      }
+    };
+    const mods = (await Promise.all([...BUILTIN_ADDONS.map(rel => load(rel, false)), load('local/ofis-extras.js', true)])).filter(Boolean);
+    if (!mods.length) return;
+    extras = { mods, areas: mods.flatMap(m => m.areas) };
+    world.sig = null;              // forces a rebuild, also of an empty office (whose room signature is '')
+    if (visible) sync();
   })();
 
   // read-only state for verification (from the console: document.querySelector('#view-ofis').__ofis)

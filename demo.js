@@ -128,7 +128,7 @@ module.exports = function createDemo({ Agent, agents, ingest, colorFor }) {
     });
     sims.set(s.id, {});
     emit(s, { type: 'user', timestamp: iso(ts), uuid: `${id}-task`, message: { content: `${desc}. Report back with a short summary.` } });
-    startSim(s, sim.model, ts, { maxSteps: 25 + Math.floor(rnd() * 45) });
+    startSim(s, sim.model, ts, { maxSteps: 8 + Math.floor(rnd() * 22) });
     return s;
   }
 
@@ -151,7 +151,7 @@ module.exports = function createDemo({ Agent, agents, ingest, colorFor }) {
         let call = toolCall();
         const wantSubs = a.kind === 'main' ? (sim.targetSubs || 0) : 0;
         const liveSubs = [...agents.values()].filter(x => x.parent === a.id && sims.get(x.id) && sims.get(x.id).phase !== 'done').length;
-        if (liveSubs < wantSubs && ts > spawnAfter && rnd() < 0.12) call = ['Agent', { description: 'Delegate subtask', subagent_type: 'general-purpose' }, 900];
+        if (liveSubs < wantSubs && ts > spawnAfter && rnd() < 0.3) call = ['Agent', { description: 'Delegate subtask', subagent_type: 'general-purpose' }, 900];
         const [name, input, dur] = call;
         const id = `toolu_demo_${++toolN}`;
         assistant(a, ts, [{ type: 'thinking', thinking: pick(THOUGHTS, rnd) }, { type: 'tool_use', id, name, input }], 'tool_use');
@@ -259,20 +259,29 @@ module.exports = function createDemo({ Agent, agents, ingest, colorFor }) {
   }
 
   // ---------------------------------------------------------------- cost history
-  function costSummary() {
+  // `rate` is the live demo spend in $/hour, so the history looks like the same office on other days.
+  function costSummary(rate) {
+    if (!(rate > 0)) rate = 150;
     const r = mulberry32(99);
     const pad = n => String(n).padStart(2, '0');
     const dk = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
     const MODELS = [['claude-opus-5-5', 0.74, 20], ['claude-sonnet-5', 0.14, 10], ['claude-fable-5-1', 0.1, 50], ['claude-haiku-4-5', 0.02, 5]];
-    const days = {}, models = {}, hours = {}, files = {};
+    const shares = [0.24, 0.2, 0.18, 0.12, 0.1, 0.09, 0.07];
+    const days = {}, models = {}, hours = {}, files = {}, projects = {};
+    PROJECTS.forEach((p, i) => {
+      projects[p.project] = { usd: 0, out: 0, inp: 0, cr: 0, msgs: 0, last: Date.now() - i * 3600e3, sessions: 3 + ((i * 7) % 11), cwd: `~/code/${p.project}`, days: {} };
+    });
     let total = 0;
     const now = Date.now();
     for (let i = 59; i >= 0; i--) {
       const ts = now - i * 86400e3;
       const wd = new Date(ts).getDay();
-      let usd = (wd === 0 || wd === 6 ? 35 : 90) + r() * 150 + (59 - i) * 1.6;
+      const busyHours = wd === 0 || wd === 6 ? 1.5 + 2 * r() : 7 + 4 * r();
+      let usd = rate * busyHours * (0.85 + 0.15 * (59 - i) / 59);
       if (i === 0) usd *= new Date().getHours() / 24 + 0.05;
-      const d = (days[dk(ts)] = {});
+      const key = dk(ts);
+      const d = (days[key] = {});
+      let dayTotal = 0;
       for (const [m, share, outPrice] of MODELS) {
         const v = usd * share * (0.7 + r() * 0.6);
         const out = Math.round((v * 0.35 / outPrice) * 1e6), cr = Math.round((v * 0.5) / 0.2 * 1e6);
@@ -280,8 +289,17 @@ module.exports = function createDemo({ Agent, agents, ingest, colorFor }) {
         d[m] = row;
         const mm = models[m] || (models[m] = [0, 0, 0, 0, 0, 0, 0]);
         row.forEach((x, k) => { mm[k] += x; });
-        total += v;
+        dayTotal += v;
       }
+      total += dayTotal;
+      // split the day across the rooms by their usual shares, with some day-to-day noise
+      const w = shares.map(x => x * (0.8 + 0.4 * r()));
+      const wsum = w.reduce((x, y) => x + y, 0);
+      PROJECTS.forEach((p, k) => {
+        const v = (dayTotal * w[k]) / wsum;
+        projects[p.project].days[key] = v;
+        projects[p.project].usd += v;
+      });
     }
     const today = dk(now);
     const todayUsd = Object.values(days[today]).reduce((s, v) => s + v[5], 0);
@@ -293,14 +311,25 @@ module.exports = function createDemo({ Agent, agents, ingest, colorFor }) {
     const yesterday = dk(now - 86400e3);
     const yUsd = Object.values(days[yesterday]).reduce((s, v) => s + v[5], 0);
     for (let h = 0; h < 24; h++) hours[`${yesterday}T${pad(h)}`] = (yUsd * (h < 9 ? 0.05 : 1)) / 15.45;
-    const projects = {};
-    const shares = [0.24, 0.2, 0.18, 0.12, 0.1, 0.09, 0.07];
-    PROJECTS.forEach((p, i) => {
-      projects[p.project] = { usd: total * shares[i], out: 0, inp: 0, cr: 0, msgs: 0, last: now - i * 3600e3, sessions: 3 + ((i * 7) % 11), cwd: `~/code/${p.project}` };
-    });
-    for (const a of agents.values()) files[a.file] = a.kind === 'main' ? 6 + r() * 70 : 0.4 + r() * 5;
     return { total, days, hours, projects, models, files, unpriced: [] };
   }
 
   return { step, costSummary };
+};
+
+// Live spend of the demo office in $/hour: a private copy of the seeded simulation is run `minutes` ahead
+// and its charges are summed. The backfill alone undershoots, because there the leads keep pausing for the user.
+module.exports.liveRate = function liveRate(minutes = 10) {
+  const { costOf } = require('./pricing.js');
+  class Agent { constructor(o) { Object.assign(this, o); } }
+  const from = Date.now();
+  let usd = 0;
+  const ingest = (a, rec) => {
+    if (rec.type !== 'assistant' || Date.parse(rec.timestamp) < from) return;
+    const u = rec.message.usage;
+    usd += costOf(rec.message.model, u, u.output_tokens, true)[5];
+  };
+  const probe = module.exports({ Agent, agents: new Map(), ingest, colorFor: () => '#888' });
+  for (let k = 1; k <= minutes * 60; k++) probe.step(from + k * 1000);
+  return (usd * 60) / minutes;
 };

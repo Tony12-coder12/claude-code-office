@@ -4,6 +4,8 @@ import { createPano } from './pano.js';
 import { createOfis } from './ofis.js';
 import { createAkis } from './akis.js';
 import { createMaliyet } from './maliyet.js';
+import { fin } from './fin-store.js';
+import { createFinans } from './finans.js';
 import './site.js';
 
 // ---------------------------------------------------------------- store
@@ -26,6 +28,7 @@ export const store = {
   },
   events(id) { return this.evByAgent.get(id) || []; },
 };
+fin.attach(store);
 
 function addEvent(ev) {
   const old = store.evById.get(ev.id);
@@ -59,7 +62,7 @@ setInterval(() => {
 // ---------------------------------------------------------------- live connection
 
 const conn = document.getElementById('conn');
-let es;
+let es, lastScan;
 function connect() {
   es = new EventSource('events');
   es.addEventListener('snap', e => {
@@ -69,6 +72,10 @@ function connect() {
     for (const a of d.agents) store.agents.set(a.id, a);
     d.events.sort((x, y) => x.s - y.s).forEach(addEvent);
     store.ready = true;
+    // a snapshot is a full resync: the server may have restarted, and its charge numbering with it
+    fin.reset();
+    fin.addCharges(d.charges || [], false);
+    fin.load();
     for (const a of store.mains()) prevStatus.set(a.id, a.status);
     changed(true);
   });
@@ -78,12 +85,14 @@ function connect() {
     for (const id of d.removed) removeAgent(id);
     for (const a of d.agents) store.agents.set(a.id, a);
     for (const ev of d.events) addEvent(ev);
+    fin.addCharges(d.charges || [], true);
     watchTransitions();
     changed(false, d);
   });
   // Cost: equivalent at API list prices (sent on connect and after every scan).
   es.addEventListener('cost', e => {
     ctx.cost = JSON.parse(e.data);
+    if (ctx.cost.scannedAt !== lastScan) { lastScan = ctx.cost.scannedAt; fin.load(); }
     renderKpis();
     for (const name of ['pano', 'maliyet']) if (current === name && views[name]) views[name].update(false, { cost: true });
   });
@@ -148,6 +157,7 @@ const views = {
   ofis: safeView('ofis', root => createOfis(root, ctx)),
   akis: safeView('akis', root => createAkis(root, ctx)),
   maliyet: safeView('maliyet', root => createMaliyet(root, ctx)),
+  finans: safeView('finans', root => createFinans(root, ctx)),
 };
 let current = null;
 
@@ -192,16 +202,19 @@ function renderKpis() {
   const c = counts();
   const mains = store.mains();
   const T = ctx.cost && ctx.cost.totals;
-  const key = [c.working, c.subs, c.waiting, mains.length, T ? Math.round(T.today) : '-', T ? Math.round(T.hour) : '-'].join('|');
+  // "today" follows the live charges once the finance history is in; the scan totals until then
+  const F = fin.ready ? fin.snap() : null;
+  const today = F ? F.today : T ? T.today : null;
+  const key = [c.working, c.subs, c.waiting, mains.length, today != null ? fmtUsd(today) : '-', T ? Math.round(T.hour) : '-'].join('|');
   if (key !== kpiKey) {
     kpiKey = key;
     const workTip = msg('kpi.workTip', { w: c.working, s: c.subs, m: mains.length, tok: fmtTok(c.hour) });
-    const costTip = T ? msg('kpi.costTip', { today: fmtUsd(T.today), hour: fmtUsd(T.hour), prev: fmtUsd(T.prevHour) }) : msg('kpi.costScanning');
+    const costTip = T ? msg('kpi.costTip', { today: fmtUsd(today), hour: fmtUsd(T.hour), prev: fmtUsd(T.prevHour) }) : msg('kpi.costScanning');
     document.getElementById('kpis').innerHTML =
       `<div class="kpi" title="${esc(workTip)}"><span class="dot" style="background:${STATUS.working.color}"></span><b>${c.working + c.subs}</b>${esc(msg('kpi.working'))}</div>` +
       (c.waiting ? `<div class="kpi warn" title="${esc(msg('kpi.waitingTip'))}"><span class="dot" style="background:${STATUS.waiting.color}"></span><b>${c.waiting}</b>${esc(msg('kpi.yourTurn'))}</div>`
         : `<div class="kpi" title="${esc(msg('kpi.nobodyTip'))}"><span class="dot" style="background:#4a5263"></span>${esc(msg('kpi.nobody'))}</div>`) +
-      `<button class="kpi cost" type="button" id="kpi-cost" title="${esc(costTip)}">${esc(msg('kpi.today'))} <b>${T ? fmtUsd(T.today) : '…'}</b></button>`;
+      `<button class="kpi cost" type="button" id="kpi-cost" title="${esc(costTip)}">${esc(msg('kpi.today'))} <b>${today != null ? fmtUsd(today) : '…'}</b></button>`;
     document.getElementById('kpi-cost').addEventListener('click', () => setView('maliyet'));
   }
   lastWaiting = c.waiting;
@@ -516,6 +529,7 @@ addEventListener('keydown', e => {
   if (e.key === '2') setView('ofis');
   if (e.key === '3') setView('akis');
   if (e.key === '4') setView('maliyet');
+  if (e.key === '5') setView('finans');
 });
 addEventListener('hashchange', () => { const v = location.hash.slice(1); if (views[v]) setView(v); });
 
@@ -523,3 +537,4 @@ let startView = location.hash.slice(1);
 if (!views[startView]) { try { startView = localStorage.getItem('ajan-ofisi.view') || 'pano'; } catch { startView = 'pano'; } }
 setView(startView);
 connect();
+setInterval(renderKpis, 2000); // the live "today" figure moves between ticks that change nothing else
