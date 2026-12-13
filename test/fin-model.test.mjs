@@ -19,6 +19,17 @@ test('niceBudget rounds up to a readable step', () => {
   assert.equal(niceBudget(61234), 62000);
 });
 
+test('parseBudget reads a comma-decimal locale (Turkish: 38.000 is thirty-eight thousand)', () => {
+  assert.equal(parseBudget('38.000', ','), 38000);
+  assert.equal(parseBudget('1.234,5', ','), 1234.5);
+  assert.equal(parseBudget('6,5k', ','), 6500);
+  assert.equal(parseBudget('$ 250', ','), 250);
+  assert.equal(parseBudget('abc', ','), null);
+  assert.equal(parseBudget('-5', ','), null);
+  assert.equal(parseBudget('', ','), null);
+  assert.equal(parseBudget('6,400'), 6400);            // the default stays the dot-decimal reading
+});
+
 test('parseBudget accepts money-ish text and rejects the rest', () => {
   assert.equal(parseBudget('abc'), null);
   assert.equal(parseBudget('-5'), null);

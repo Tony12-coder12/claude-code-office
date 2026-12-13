@@ -14,6 +14,8 @@ const pct = x => fmtPct(Math.round(x * 100));
 const usd2 = v => fmtUsd(v, { digits: 2 });
 const journalUsd = v => (v < 1 ? '$' + v.toFixed(4) : usd2(v));
 const monthFmt = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' });
+const DEC = (1.5).toLocaleString(locale).charAt(1);        // the UI language's decimal separator, for typed amounts
+const parseAmount = raw => parseBudget(raw, DEC);
 
 function svgEl(tag, attrs = {}, parent) {
   const n = document.createElementNS(SVG, tag);
@@ -104,7 +106,7 @@ export function createFinans(root, ctx) {
   function syncBudgetField() {
     if (document.activeElement === input) return;
     const s = fin.snap();
-    input.value = fin.settings.budget != null ? Math.round(fin.settings.budget).toLocaleString('en-US') : '';
+    input.value = fin.settings.budget != null ? Math.round(fin.settings.budget).toLocaleString(locale) : '';
     input.placeholder = msg('fin.budgetPh', { v: fmtUsd(s.autoBudget) });
   }
   let applying = false;
@@ -112,7 +114,7 @@ export function createFinans(root, ctx) {
     const raw = input.value.trim();
     if (!raw) { input.classList.remove('bad'); fin.setBudget(null); }
     else {
-      const v = parseBudget(raw);
+      const v = parseAmount(raw);
       if (v == null) {
         input.classList.remove('bad'); void input.offsetWidth; input.classList.add('bad');
         return;
@@ -131,7 +133,7 @@ export function createFinans(root, ctx) {
   input.addEventListener('blur', () => {
     if (applying) return;
     const raw = input.value.trim();
-    if ((raw ? parseBudget(raw) : null) !== fin.settings.budget) applyBudget(); else syncBudgetField();
+    if ((raw ? parseAmount(raw) : null) !== fin.settings.budget) applyBudget(); else syncBudgetField();
   });
   input.addEventListener('input', () => input.classList.remove('bad'));
 
@@ -276,8 +278,8 @@ export function createFinans(root, ctx) {
       if (editing !== project) return;
       if (apply) {
         const raw = inp.value.trim();
-        if (raw && parseBudget(raw) == null) { inp.classList.remove('bad'); void inp.offsetWidth; inp.classList.add('bad'); return; }
-        fin.setOverride(project, raw ? parseBudget(raw) : null);
+        if (raw && parseAmount(raw) == null) { inp.classList.remove('bad'); void inp.offsetWidth; inp.classList.add('bad'); return; }
+        fin.setOverride(project, raw ? parseAmount(raw) : null);
       }
       editing = null;
       render(true);

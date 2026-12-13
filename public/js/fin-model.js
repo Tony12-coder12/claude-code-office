@@ -23,9 +23,11 @@ export function niceBudget(x) {
 }
 
 // "6,400", "$6.4k", " 250 " → number; anything that is not a positive amount → null (null means "auto").
-export function parseBudget(s) {
+// dec is the decimal separator of the UI language: with ',' (Turkish) "38.000" is 38000 and "6,5k" is 6500.
+export function parseBudget(s, dec = '.') {
   if (s == null) return null;
-  let t = String(s).replace(/[$\s,]/g, '').toLowerCase();
+  const group = dec === ',' ? '.' : ',';
+  let t = String(s).replace(/[$\s]/g, '').split(group).join('').replace(dec, '.').toLowerCase();
   let mult = 1;
   if (t.endsWith('k')) { mult = 1000; t = t.slice(0, -1); }
   if (!/^\d*\.?\d+$/.test(t)) return null;

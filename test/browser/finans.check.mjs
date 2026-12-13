@@ -47,6 +47,16 @@ try {
   const label = await env.page.textContent('.top .seg button[data-view="finans"]');
   check(label.trim() === 'Finans', `Turkish tab label reads "${label.trim()}"`);
   await until(env.page, () => document.querySelectorAll('.fin-tiles .tile').length >= 5);
+  // Turkish writes thirty-eight thousand as 38.000: it must not become a $38 budget, and it reads back the same way
+  const tin = env.page.locator('#fin-budget');
+  await tin.fill('38.000');
+  await tin.press('Enter');
+  const trBudget = await env.page.evaluate(() => window.__fin.settings.budget);
+  check(trBudget === 38000, `Turkish "38.000" sets a budget of 38000 (${trBudget})`);
+  await tin.blur();
+  await until(env.page, () => document.getElementById('fin-budget').value !== '');
+  const shown = await tin.inputValue();
+  check(shown === '38.000', `the Turkish budget field shows "${shown}"`);
   check(env.errors.length === 0, 'no page errors in Turkish');
 } finally {
   await env.close();
